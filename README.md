@@ -1,95 +1,72 @@
-# Carpet Visual Control
+# Carpet Visual Control（Minecraft 26.x 多版本工程）
 
-Minecraft 1.21.11 Fabric **纯客户端**模组：把 Carpet 假人控制、Carpet 规则设置、AllMusic 点歌、指令任务与指令库集中为游戏内图形界面。所有操作通过发送原版 / 服务端指令生效，对服务端无额外要求。
+Minecraft 26.1 之后各稳定正式版的 Fabric **纯客户端**工程，提供假人控制、假人视角控制、Carpet 设置、AllMusic 点歌、指令任务和指令库。Minecraft 1.21.11 的维护版本位于 [`LTS/1.21.11` 分支](https://github.com/RayanceKing/carpet-visual-control/tree/LTS/1.21.11)。
 
-## 功能
+## 支持的稳定版本与产物
 
-- **假人控制**：假人列表（在线优先）、上线 / 离线 / 保存位置上线、坐标上线、左键 / 右键动作、打开背包、保存假人状态；需要服务端装有 Carpet 与 carpet-org-addition。
-- **假人视角控制**：借助 Tweakeroo 灵魂出窍视角直接操控假人移动、视角、攻击、使用、背包、快捷栏（需要客户端安装 Tweakeroo）。
-- **Carpet 设置**：17 个分类筛选、搜索、一键查询规则状态、设置 / 查询 / 锁定（setDefault）/ 收藏、规则可选项按钮。
-- **点歌**：AllMusic 搜索、结果点歌、队列刷新与插队、整页点歌、歌单操作、HUD 控制；音源自动识别服务器已加载的音乐 API。
-- **指令任务**：可视化编排多条指令任务，支持发送间隔、关联假人、一键填充模板、步骤排序、可绑定单键或 Ctrl / Shift / Alt 组合键。
-- **指令库**：自动读取服务器同步的指令树，收集原版以外的其他模组指令及用法，支持分组、搜索、查看详情并一键填入任务。
+已逐个版本实际编译打包，产物位于 `dist/`（文件名带 `+mc<版本>`，`fabric.mod.json` 中也限定了精确的 Minecraft 版本范围）：
 
-整套界面按 `K` 打开，进入哪个页面由上次关闭界面时所在的页面决定（主界面 / 假人控制 / Carpet 设置 / 点歌 / 指令任务 / 指令库）。
+| Minecraft | 产物 | Fabric API | MaLiLib | Tweakeroo |
+| --- | --- | --- | --- | --- |
+| 26.1 | `carpet-visual-control-0.1.0+mc26.1.jar` | `0.145.1+26.1` | `0.28.14` | `0.28.12` |
+| 26.1.1 | `carpet-visual-control-0.1.0+mc26.1.1.jar` | `0.145.4+26.1.1` | `0.28.14` | `0.28.12` |
+| 26.1.2 | `carpet-visual-control-0.1.0+mc26.1.2.jar` | `0.155.5+26.1.2` | `0.28.14` | `0.28.12` |
+| 26.2 | `carpet-visual-control-0.1.0+mc26.2.jar` | `0.161.2+26.2` | `0.29.8` | `0.29.7` |
+| 26.3 | `carpet-visual-control-0.1.0+mc26.3.jar` | `0.170.0+26.3` | `0.30.4` | `0.30.3` |
+| 26.4 | `carpet-visual-control-0.1.0+mc26.4.jar` | `0.169.4+26.4` | `0.31.0` | `0.31.1` |
+| 26.4.1 | `carpet-visual-control-0.1.0+mc26.4.1.jar` | `0.170.1+26.4.1` | `0.31.2` | `0.31.3` |
 
-## 环境要求
+说明：
 
-- Minecraft `1.21.11`
-- Fabric Loader `>= 0.19.5`
-- Fabric API `0.141.6+1.21.11`（或兼容版本）
-- 游戏运行 Java 21+
-
-### 服务端 / 联动模组
-
-| 需求 | 模组 | 说明 |
-| --- | --- | --- |
-| 假人 | Carpet | `/player` 系列指令 |
-| 假人列表 / 保存位置 | carpet-org-addition | `/playerManager` 指令（指令不可用时界面会提示） |
-| 点歌 | AllMusic 客户端 + 服务端（含音乐 API） | `/music` 系列指令 |
-| 假人视角控制（可选） | Tweakeroo | 未安装时「出窍控制」不可用 |
-| 配置菜单集成（可选） | MaLiLib | 主界面可注册到 MaLiLib 配置切换下拉栏 |
-
-## Minecraft 26.x 多版本
-
-Minecraft 26.1 之后各稳定正式版（26.1、26.1.1、26.1.2、26.2、26.3、26.4、26.4.1）的适配在独立工程 [`../masa-ui-26`](../masa-ui-26/README.md) 中维护，已构建的对应版本 jar 位于 `../masa-ui-26/dist/`。本文档仍对应 1.21.11 版本。
+- **26.1 / 26.1.1 的 Masa 依赖**：masa maven 没有单独发布 26.1 / 26.1.1 的 MaLiLib / Tweakeroo 制品，构建时使用 `malilib-fabric-26.1.2:0.28.14` 与 `tweakeroo-fabric-26.1.2:0.28.12`（其 `fabric.mod.json` 声明 `minecraft ~26.1`，覆盖 26.1.x）。Minecraft 本体与 Fabric API 仍分别按 26.1 / 26.1.1 实际版本编译验证。
+- **其他联动模组**：Carpet、carpet-org-addition、AllMusic 都通过服务端指令与 Tab 补全交互，本模组不直接链接它们的类，服务端对应版本正常提供指令即可；Litematica / MiniHUD / ItemScroller 只在主界面显示版本号，不参与编译，安装与 MC 版本匹配的版本即可。Tweakeroo 的假人视角控制按各版本制品编译。
+- **游戏运行要求**：Java 25+（Minecraft 26.x 要求），Fabric Loader >= 0.19.5，Fabric API 使用上表对应版本（或同版本更新版本）。
 
 ## 构建
 
-需要 **JDK 25** 运行 Gradle（项目里的 `gradle.properties` 已写死本机 JDK 25 路径，换机器时改 `org.gradle.java.home`）。项目自带 Gradle Wrapper，无需单独安装 Gradle。
+需要 **JDK 25** 运行 Gradle。请确保 `JAVA_HOME` 指向 JDK 25，或在终端中使用对应的 Java 25。默认构建 26.4.1，用 `-Pminecraft_version` 切换目标版本：
 
 ```powershell
-# Windows
-.\gradlew.bat build --console=plain
+# 单个版本
+.\gradlew.bat build "-Pminecraft_version=26.4.1" --console=plain
+# 产物：build\libs\carpet-visual-control-0.1.0+mc26.4.1.jar
 
-# macOS / Linux
-./gradlew build --console=plain
+# 批量构建 7 个稳定版
+foreach ($v in @("26.1","26.1.1","26.1.2","26.2","26.3","26.4","26.4.1")) {
+    .\gradlew.bat build "-Pminecraft_version=$v" --console=plain
+}
 ```
 
-产物：`build/libs/carpet-visual-control-0.1.0.jar`（`-sources.jar` 为源码包）。
+只编译检查（更快）：`.\gradlew.bat compileClientJava "-Pminecraft_version=26.2" --console=plain`
 
-## 安装
+## 多版本兼容实现
 
-1. 关闭游戏。
-2. 将 `build/libs/carpet-visual-control-0.1.0.jar` 复制到游戏实例的 `mods/` 目录（确保里面没有旧版本的同名 jar）。
-3. 启动游戏，进入世界后按 `K` 打开界面。
+26.x 官方 jar 不再混淆，使用 Loom 的新插件 `net.fabricmc.fabric-loom`，无需 mappings；`build.gradle` 按 `minecraft_version` 选择对应的 Fabric API 和 Masa 制品版本。
 
-## 数据与配置
+各版本客户端 API 差异集中在三处，源码用轻量条件块 `//#if ... / //#else / //#endif` 标记，Gradle 任务 `preprocessSources` 在编译前生成对应源码到 `build/generated/preprocessed/`（不会改动 `src/`）：
 
-所有本地数据保存在游戏实例的 `config/cvc/` 下，不依赖网络服务（首次启动会自动把旧的 `config/masaui/` 目录迁移过来）：
+| 条件 | 生效版本 | 差异 |
+| --- | --- | --- |
+| `MC262` | 26.2+ | `Minecraft.screen` 字段移除，改用 `Minecraft.gui.screen()` |
+| `MC263` | 26.3+ | `InputConstants.Type.KEYBOARD`、`KEY_LGUI/RGUI`、`InputConstants.isKeyDown(int)`；鼠标轮询改用 LWJGL SDL（`SDLMouse`），不再有 GLFW |
+| `MC264` | 26.4+ | `Screen`/`AbstractWidget` 单参 `extractRenderState`/`extractWidgetRenderState`；`CommandSuggestions.extractRenderState(GuiGraphicsExtractor)`；指令补全改为 `SuggestionBox`/`SuggestionContext`（见 `command/CommandCompat.java`）；`AbstractWidget.setVisible()`；MaLiLib 按钮回调返回 `boolean`；Fabric HUD 元素单参回调 |
 
-| 文件 | 内容 |
-| --- | --- |
-| `tasks.json` | 指令任务与快捷键 |
-| `allmusic.json` | 上次选择的点歌音源 |
-| `fake_players/<服务器key>.json` | 当前服务器/存档的假人列表、假人前缀、上次页面与选中假人 |
-| `commands/<服务器key>.json` | 自动同步的指令库 |
-| `carpet_states.json` / `carpet_favorites.json` | Carpet 规则状态与收藏 |
+其他适配点：
 
-## 目录结构
+- `fabric.mod.json` 通过 Gradle `expand` 注入 `version` 与精确的 `minecraft` 版本范围；Mixin 兼容级别为 `JAVA_25`，Java 编译目标为 25。
+- `LocalPlayer.displayClientMessage(msg, true)` 改为 `sendOverlayMessage(msg)`。
+- `EditBox.setFilter` 在 26.x 已移除：输入过滤改为在 responder 中校验，非法输入不再写入数据。
+- 快捷键注册使用 Fabric 的 `KeyMappingHelper.registerKeyMapping(...)`。
 
-```text
-src/main/resources/fabric.mod.json        # mod 元数据与入口
-src/client/java/com/cvc/client/
-├── CvcClient.java                     # 客户端入口：按键 K、tick、聊天消息分发
-├── fakeplayer/FakePlayerStore.java       # 假人数据与 /player 指令封装
-├── carpet/                               # Carpet 规则数据与状态
-├── music/AllMusicStore.java              # 点歌状态与音源自动识别
-├── task/TaskStore.java                   # 指令任务与快捷键
-├── command/CommandLibrary.java           # 指令库自动同步
-├── control/FreeCamBotController.java     # 假人视角控制
-└── ui/                                   # 各页面 Screen
-```
+## 配置目录
 
-更详细的开发说明、命令、规范与注意事项见 [AGENTS.md](AGENTS.md)。
+本地数据统一保存在 `config/cvc/`（任务、首页布局、点歌设置、假人列表、指令库缓存、Carpet 状态/收藏）；首次启动时 `ConfigPaths.migrateLegacy()` 会自动把旧的 `config/masaui/` 迁移或合并过来，不会丢失旧配置。
 
-## 常见问题
+## 未进游戏验证
 
-- **按钮点了没反应 / 指令无效**：确认服务端已安装对应模组（Carpet / carpet-org-addition / AllMusic）且玩家有权限。
-- **组合键会和原版键冲突**：任务快捷键仍占用基础键，绑到原版已用按键（如 `Ctrl+Q`）时会同时触发原版动作，建议避开。
-- **假人列表不显示前缀**：假人前缀由在线假人自动反推，需要列表里已有假人名字且假人当前在线。
-- **点歌页 API 按钮只有「默认」**：进服后会自动识别服务器音源；若服务器 AllMusic 不支持 Tab 补全或被拦截，会退回备用音源列表。
+以上构建均通过各目标版本的实际依赖编译与打包验证；**未在游戏内逐个版本运行验证**。进游戏后建议重点检查：
 
-## 许可
-
-MIT
+1. 按 `K` 打开界面、各二级页面布局与点击/拖动是否正常（26.4+ 渲染签名改动最大）。
+2. Carpet 设置自动发现、指令库同步与 Tab 补全（26.4+ 走 `SuggestionBox`，依赖反射读取 `CommandBox.dispatcher`）。
+3. Tweakeroo 假人出窍控制（26.3+ 鼠标/键盘用 SDL 与新版 `InputConstants`）。
+4. 26.1 / 26.1.1 上 MaLiLib / Tweakeroo 0.28.x 是否正常运行（它们由 Masa 按 26.1.2 构建，声明兼容 `~26.1`）。
