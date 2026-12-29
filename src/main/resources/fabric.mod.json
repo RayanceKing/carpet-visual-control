@@ -4,6 +4,7 @@
 	"version": "${version}",
 	"name": "Carpet Visual Control",
 	"description": "Carpet 假人可视化控制：假人控制、Carpet 设置、AllMusic 点歌、指令任务。纯客户端模组，对服务端无要求。",
+	"icon": "assets/carpet-visual-control/icon.png",
 	"authors": [
 		"shutiaoshe"
 	],
