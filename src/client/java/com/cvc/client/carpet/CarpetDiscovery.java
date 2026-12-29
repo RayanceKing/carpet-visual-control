@@ -40,7 +40,7 @@ public final class CarpetDiscovery {
 	}
 
 	private static ClientPacketListener lastConnection;
-	/** 0 扫描管理器，1 逐个管理器获取规则，2 逐条查询选项，3 完成 */
+	/** 0 扫描管理器，1 获取规则，4 获取原生分类，2 查询选项，3 完成 */
 	private static int stage = 0;
 	private static CompletableFuture<Suggestions> pending;
 	private static long pendingSince = 0L;
@@ -48,6 +48,8 @@ public final class CarpetDiscovery {
 	private static int attempts = 0;
 	private static final ArrayDeque<String> managerQueue = new ArrayDeque<>();
 	private static String currentManager = null;
+	private static final ArrayDeque<String> categoryManagerQueue = new ArrayDeque<>();
+	private static String currentCategoryManager = null;
 	private static final ArrayDeque<RuleRef> optionQueue = new ArrayDeque<>();
 	private static RuleRef currentOption = null;
 	private static int optionRequested = 0;
@@ -90,6 +92,8 @@ public final class CarpetDiscovery {
 			}
 			if (stage == 1) {
 				handleManagerSuggestions(found, now);
+			} else if (stage == 4) {
+				handleCategorySuggestions(currentCategoryManager, found, now);
 			} else if (stage == 2) {
 				handleOptionSuggestions(currentOption, found);
 				currentOption = null;
@@ -111,6 +115,8 @@ public final class CarpetDiscovery {
 			startOptionRequest(conn, rule, now);
 		} else if (stage == 1) {
 			startManagerRequest(conn, now);
+		} else if (stage == 4) {
+			startCategoryRequest(conn, now);
 		}
 	}
 
@@ -125,6 +131,8 @@ public final class CarpetDiscovery {
 		nextAt = 0L;
 		managerQueue.clear();
 		currentManager = null;
+		categoryManagerQueue.clear();
+		currentCategoryManager = null;
 		optionQueue.clear();
 		currentOption = null;
 		optionRequested = 0;
@@ -135,6 +143,8 @@ public final class CarpetDiscovery {
 		stage = 3;
 		nextAt = 0L;
 		managerQueue.clear();
+		categoryManagerQueue.clear();
+		currentCategoryManager = null;
 		optionQueue.clear();
 		currentOption = null;
 	}
@@ -152,6 +162,7 @@ public final class CarpetDiscovery {
 			}
 		}
 		managerQueue.addAll(managers);
+		categoryManagerQueue.addAll(managers);
 		if (managerQueue.isEmpty()) {
 			finish();
 			return;
@@ -160,11 +171,48 @@ public final class CarpetDiscovery {
 		advanceManager(now);
 	}
 
+	private static void advanceCategoryManager(long now) {
+		if (categoryManagerQueue.isEmpty()) {
+			currentCategoryManager = null;
+			stage = 2;
+			nextAt = now;
+			return;
+		}
+		currentCategoryManager = categoryManagerQueue.removeFirst();
+		stage = 4;
+		nextAt = now;
+	}
+
+	private static void startCategoryRequest(ClientPacketListener conn, long now) {
+		try {
+			pending = request(conn, currentCategoryManager + " list ");
+			pendingSince = now;
+		} catch (RuntimeException e) {
+			CvcClient.LOGGER.warn("[CVC] 请求 Carpet 管理器 {} 的分类补全失败: {}",
+					currentCategoryManager, e.toString());
+			onRequestFailed(now);
+		}
+	}
+
+	private static void handleCategorySuggestions(String manager, List<String> found, long now) {
+		List<String> categories = new ArrayList<>();
+		if (found != null) {
+			for (String text : found) {
+				String category = text.trim();
+				if (!category.isEmpty() && !category.equalsIgnoreCase("defaults")
+						&& !categories.contains(category)) {
+					categories.add(category);
+				}
+			}
+		}
+		CarpetRuleStore.setServerCategories(manager, categories);
+		advanceCategoryManager(now);
+	}
+
 	private static void advanceManager(long now) {
 		if (managerQueue.isEmpty()) {
 			currentManager = null;
-			stage = 2;
-			nextAt = now;
+			advanceCategoryManager(now);
 			return;
 		}
 		currentManager = managerQueue.removeFirst();
@@ -192,6 +240,9 @@ public final class CarpetDiscovery {
 			} else {
 				nextAt = now + RETRY_MS;
 			}
+		} else if (stage == 4) {
+			CvcClient.LOGGER.info("[CVC] 无法读取 Carpet 管理器 {} 的原生分类", currentCategoryManager);
+			advanceCategoryManager(now);
 		} else {
 			// 某条规则的选项查不到就跳过它，继续下一条
 			currentOption = null;

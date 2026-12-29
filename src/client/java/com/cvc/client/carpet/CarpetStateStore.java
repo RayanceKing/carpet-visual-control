@@ -11,6 +11,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.network.chat.Component;
@@ -50,6 +52,14 @@ public final class CarpetStateStore {
 	private static String pendingQueryId = null;
 	private static String pendingContext = null;
 	private static long pendingQueryTime = 0L;
+	private static Rule pendingRule;
+	private static final List<String> pendingDescription = new ArrayList<>();
+	private static int pendingDetailStage = 0;
+	private static String pendingCategoryManager;
+	private static String pendingCategory;
+	private static String pendingCategoryContext;
+	private static long pendingCategoryTime;
+	private static final Pattern BRACKET_VALUE = Pattern.compile("\\[([^\\]]+)]");
 
 	private CarpetStateStore() {
 	}
@@ -152,10 +162,23 @@ public final class CarpetStateStore {
 	}
 
 	/** 发起查询，等待聊天栏的当前值回复 */
-	public static void beginQuery(String id) {
-		pendingQueryId = id;
+	public static void beginQuery(Rule rule) {
+		pendingCategoryManager = null;
+		pendingCategory = null;
+		pendingQueryId = stateKey(rule);
 		pendingContext = FakePlayerStore.getContextKey();
 		pendingQueryTime = System.currentTimeMillis();
+		pendingRule = rule;
+		pendingDetailStage = 0;
+		pendingDescription.clear();
+	}
+
+	public static void beginCategoryQuery(String manager, String category) {
+		clearPendingQuery();
+		pendingCategoryManager = manager;
+		pendingCategory = category;
+		pendingCategoryContext = FakePlayerStore.getContextKey();
+		pendingCategoryTime = System.currentTimeMillis();
 	}
 
 	public static boolean isQueryPending() {
@@ -165,6 +188,8 @@ public final class CarpetStateStore {
 	public static void clearPendingQuery() {
 		pendingQueryId = null;
 		pendingQueryTime = 0L;
+		pendingRule = null;
+		pendingDescription.clear();
 	}
 
 	private static synchronized void ensureFavoritesLoaded() {
@@ -231,49 +256,137 @@ public final class CarpetStateStore {
 
 	/** 处理聊天消息：解析规则查询返回的 "... value (default/modified value)" 行 */
 	public static void handleServerMessage(Component message) {
-		if (message == null || pendingQueryId == null) {
+		if (message == null) {
 			return;
 		}
-		if (System.currentTimeMillis() - pendingQueryTime > 5000L) {
-			pendingQueryId = null;
-			return;
-		}
+		long now = System.currentTimeMillis();
 		String currentCtx = FakePlayerStore.getContextKey();
-		if (pendingContext == null || currentCtx == null || !pendingContext.equals(currentCtx)) {
-			pendingQueryId = null;
+		String text = message.getString().replaceAll("\u00A7.", "").trim();
+
+		if (pendingCategory != null) {
+			if (now - pendingCategoryTime > 5000L
+					|| pendingCategoryContext == null
+					|| currentCtx == null
+					|| !pendingCategoryContext.equals(currentCtx)) {
+				pendingCategoryManager = null;
+				pendingCategory = null;
+			} else {
+				CarpetRuleStore.assignServerCategoryFromListing(pendingCategoryManager, pendingCategory, text);
+			}
+		}
+
+		if (pendingQueryId != null) {
+			if (now - pendingQueryTime > 5000L
+					|| pendingContext == null
+					|| currentCtx == null
+					|| !pendingContext.equals(currentCtx)) {
+				clearPendingQuery();
+			}
+		}
+
+		if (pendingRule != null) {
+			parseRuleDetails(text);
+		}
+		if (pendingQueryId == null) {
 			return;
 		}
-		String text = message.getString();
-		int idx = text.indexOf("(default value)");
+
+		String lower = text.toLowerCase(java.util.Locale.ROOT);
+		int valueMarker = lower.indexOf("(default value)");
 		boolean modified = false;
-		if (idx < 0) {
-			idx = text.indexOf("(modified value)");
-			modified = idx >= 0;
+		if (valueMarker < 0) {
+			valueMarker = lower.indexOf("(modified value)");
+			modified = valueMarker >= 0;
 		}
-		if (idx < 0) {
+		if (valueMarker < 0) {
 			return;
 		}
-		String before = text.substring(0, idx).trim();
-		before = before.replaceAll("\u00A7.", "");
-		int colon = Math.max(before.lastIndexOf(':'), before.lastIndexOf('：'));
+		String value = text.substring(0, valueMarker).trim();
+		int colon = Math.max(value.lastIndexOf(':'), value.lastIndexOf('：'));
 		if (colon >= 0) {
-			before = before.substring(colon + 1).trim();
+			value = value.substring(colon + 1).trim();
 		}
-		if (before.matches("^[a-zA-Z]{2}\\s+.*")) {
-			before = before.substring(before.indexOf(' ') + 1).trim();
+		if (value.matches("^[a-zA-Z]{2}\\s+.*")) {
+			value = value.substring(value.indexOf(' ') + 1).trim();
 		}
-		if (before.isEmpty()) {
+		if (value.isEmpty()) {
 			return;
 		}
 		State s = getOrCreate(pendingQueryId);
 		String queriedId = pendingQueryId;
-		s.value = before;
+		s.value = value;
 		s.known = true;
 		pendingQueryId = null;
 		pendingQueryTime = 0L;
 		save();
-		CvcClient.LOGGER.info("[CVC] 同步 Carpet 规则状态: {} = {} {}", queriedId, s.value,
+		CvcClient.LOGGER.info("[CVC] 同步 Carpet 规则状态: {} = {} {}", queriedId, value,
 				modified ? "(modified)" : "(default)");
+	}
+
+	private static void parseRuleDetails(String text) {
+		if (text.isEmpty()) {
+			return;
+		}
+		String lower = text.toLowerCase(java.util.Locale.ROOT);
+		if (pendingDetailStage == 0) {
+			if (text.equals(pendingRule.id) || text.startsWith(pendingRule.id + " ")) {
+				pendingDetailStage = 1;
+			}
+			return;
+		}
+
+		if (lower.startsWith("tags:") || lower.startsWith("分类:") || lower.startsWith("分类：")
+				|| lower.startsWith("标签:") || lower.startsWith("标签：")) {
+			List<String> categories = extractBracketValues(text);
+			CarpetRuleStore.updateServerDetails(pendingRule, String.join(" ", pendingDescription), categories, null);
+			pendingDetailStage = 2;
+			return;
+		}
+
+		if (lower.startsWith("options:") || lower.startsWith("选项:") || lower.startsWith("选项：")) {
+			List<String> options = extractOptionValues(text);
+			CarpetRuleStore.updateServerDetails(pendingRule, String.join(" ", pendingDescription), null, options);
+			pendingRule = null;
+			pendingDescription.clear();
+			pendingDetailStage = 0;
+			return;
+		}
+
+		if (lower.startsWith("current value:") || lower.startsWith("当前值:") || lower.startsWith("当前值：")) {
+			pendingDetailStage = 2;
+			return;
+		}
+
+		if (pendingDetailStage == 1) {
+			pendingDescription.add(text);
+		}
+	}
+
+	private static List<String> extractBracketValues(String text) {
+		List<String> values = new ArrayList<>();
+		Matcher matcher = BRACKET_VALUE.matcher(text);
+		while (matcher.find()) {
+			String value = matcher.group(1).trim();
+			if (!value.isEmpty() && !values.contains(value)) {
+				values.add(value);
+			}
+		}
+		return values;
+	}
+
+	private static List<String> extractOptionValues(String text) {
+		List<String> bracketed = extractBracketValues(text);
+		if (bracketed.isEmpty()) {
+			return List.of();
+		}
+		String values = bracketed.get(bracketed.size() - 1);
+		List<String> options = new ArrayList<>();
+		for (String value : values.split("[,\\s]+")) {
+			if (!value.isBlank()) {
+				options.add(value);
+			}
+		}
+		return options;
 	}
 
 	/** 列表右侧显示的状态文本 */

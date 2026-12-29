@@ -7,9 +7,13 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.HashMap;
+import java.util.regex.Pattern;
 
 import com.google.gson.Gson;
 import com.google.gson.annotations.SerializedName;
@@ -25,7 +29,7 @@ public final class CarpetRuleStore {
 		public String id = "";
 		public String manager = "carpet";
 		public String mod = "";
-		public String cat = "";
+		public List<String> categories = new ArrayList<>();
 		public String name = "";
 		public String desc = "";
 		public String type = "string";
@@ -34,34 +38,16 @@ public final class CarpetRuleStore {
 		public List<String> options = new ArrayList<>();
 	}
 
-	/** 分类 key -> 短名（按钮显示） / 全名（标题显示） */
-	public static final String[][] CATEGORIES = {
-			{ "C1", "假人玩家", "假人与玩家管理" },
-			{ "C2", "命令权限", "命令与权限" },
-			{ "C3", "红石更新", "红石、更新与刻" },
-			{ "C4", "刷怪生物", "刷怪、生物与实体" },
-			{ "C5", "战斗附魔", "战斗、伤害与附魔/状态" },
-			{ "C6", "村民农业", "村民、交易、繁殖与农业" },
-			{ "C7", "物品合成", "物品、容器、背包与合成" },
-			{ "C8", "方块交互", "方块交互、放置与破坏" },
-			{ "C9", "世界载具", "世界、环境、传送门与载具" },
-			{ "C10", "爆炸TNT", "爆炸与 TNT" },
-			{ "C11", "性能区块", "性能优化与区块加载" },
-			{ "C12", "生存机制", "生存便利与玩法机制" },
-			{ "C13", "创造模式", "创造模式" },
-			{ "C14", "旧版移植", "旧特性复刻与版本移植" },
-			{ "C15", "修复兼容", "修复与兼容" },
-			{ "C16", "调试显示", "调试、记录器与客户端显示" },
-			{ "C17", "服务器其他", "服务器管理、协议与其他" },
-			{ "CX", "扩展", "服务器扩展规则（自动识别）" },
-	};
-
-	/** 动态识别出的扩展规则分类 */
-	public static final String EXT_CAT = "CX";
+	public record Category(String key, String manager, String name) {
+	}
 
 	private static List<Rule> rules = null;
 	private static final Set<String> staticIds = new HashSet<>();
 	private static final List<Rule> dynamicRules = new ArrayList<>();
+	private static final Map<String, Category> serverCategories = new LinkedHashMap<>();
+	private static final Map<String, String> originalDescriptions = new HashMap<>();
+	private static final Map<String, String> originalTypes = new HashMap<>();
+	private static final Map<String, List<String>> originalOptions = new HashMap<>();
 	/** 服务器 Tab 补全返回的规则 id 集合；为 null 表示尚未拿到服务器规则列表，不做过滤 */
 	private static Set<String> serverRuleIds = null;
 	private static int version = 0;
@@ -85,6 +71,7 @@ public final class CarpetRuleStore {
 						if (r.options == null) {
 							r.options = new ArrayList<>();
 						}
+						r.categories = new ArrayList<>();
 						if (r.manager == null || r.manager.isBlank()) {
 							r.manager = "carpet";
 						}
@@ -94,6 +81,10 @@ public final class CarpetRuleStore {
 						if (r.defaultVal == null) {
 							r.defaultVal = "";
 						}
+						String key = ruleKey(r.manager, r.id);
+						originalDescriptions.put(key, r.desc);
+						originalTypes.put(key, r.type);
+						originalOptions.put(key, new ArrayList<>(r.options));
 						staticIds.add(r.id);
 						loaded.add(r);
 					}
@@ -190,7 +181,6 @@ public final class CarpetRuleStore {
 		r.id = id;
 		r.manager = manager;
 		r.mod = manager.equals("carpet") ? "ext" : manager;
-		r.cat = EXT_CAT;
 		r.name = id;
 		r.desc = "服务器端自动识别的 Carpet 扩展规则（暂无说明，可正常查询、设置和锁定）";
 		r.type = "string";
@@ -201,6 +191,104 @@ public final class CarpetRuleStore {
 		}
 		version++;
 		return r;
+	}
+
+	public static List<Category> categories() {
+		ensureLoaded();
+		return Collections.unmodifiableList(new ArrayList<>(serverCategories.values()));
+	}
+
+	public static boolean isServerCategory(String categoryKey) {
+		return serverCategories.containsKey(categoryKey);
+	}
+
+	public static void setServerCategories(String manager, List<String> categories) {
+		Map<String, Category> next = new LinkedHashMap<>(serverCategories);
+		next.entrySet().removeIf(entry -> entry.getValue().manager().equals(manager));
+		if (categories != null) {
+			for (String category : categories) {
+				String value = category == null ? "" : category.trim();
+				if (!value.isEmpty() && !value.equalsIgnoreCase("defaults")) {
+					Category item = new Category(categoryKey(manager, value), manager, value);
+					next.put(item.key(), item);
+				}
+			}
+		}
+		if (!serverCategories.equals(next)) {
+			serverCategories.clear();
+			serverCategories.putAll(next);
+			version++;
+		}
+	}
+
+	/** 把 Carpet 分类列表中的规则行映射回服务器分类。 */
+	public static void assignServerCategoryFromListing(String manager, String category, String text) {
+		if (category == null || category.isBlank() || text == null || text.isBlank()) {
+			return;
+		}
+		boolean changed = false;
+		for (Rule rule : all()) {
+			if (!rule.manager.equals(manager) || !containsRuleId(text, rule.id)) {
+				continue;
+			}
+			if (!rule.categories.contains(category)) {
+				rule.categories.add(category);
+				changed = true;
+			}
+		}
+		if (changed) {
+			Category item = new Category(categoryKey(manager, category), manager, category);
+			serverCategories.putIfAbsent(item.key(), item);
+			version++;
+		}
+	}
+
+	/** 将 Carpet 规则详情回复中的描述、Tags 和选项合并到对应规则。 */
+	public static void updateServerDetails(Rule rule, String description, List<String> categories,
+			List<String> options) {
+		if (rule == null) {
+			return;
+		}
+		boolean changed = false;
+		if (description != null && !description.isBlank() && !description.equals(rule.desc)) {
+			rule.desc = description;
+			changed = true;
+		}
+		if (categories != null) {
+			List<String> next = new ArrayList<>();
+			for (String category : categories) {
+				if (category != null && !category.isBlank() && !next.contains(category)) {
+					next.add(category);
+				}
+			}
+			if (!rule.categories.equals(next)) {
+				rule.categories = next;
+				changed = true;
+			}
+			for (String category : next) {
+				Category item = new Category(categoryKey(rule.manager, category), rule.manager, category);
+				if (serverCategories.putIfAbsent(item.key(), item) == null) {
+					changed = true;
+				}
+			}
+		}
+		if (options != null) {
+			List<String> next = new ArrayList<>();
+			for (String option : options) {
+				if (option != null && !option.isBlank() && !next.contains(option)) {
+					next.add(option);
+				}
+			}
+			String nextType = next.contains("true") && next.contains("false") ? "bool" : "string";
+			if (!rule.options.equals(next) || !rule.type.equals(nextType)) {
+				rule.options = next;
+				rule.type = nextType;
+				changed = true;
+			}
+		}
+		if (changed) {
+			version++;
+		}
 	}
 
 	/** 把补全得到的可选取值写入动态规则（含 true/false 时按布尔规则处理） */
@@ -244,6 +332,19 @@ public final class CarpetRuleStore {
 			serverRuleIds = null;
 			changed = true;
 		}
+		if (!serverCategories.isEmpty()) {
+			serverCategories.clear();
+			changed = true;
+		}
+		if (rules != null) {
+			for (Rule rule : rules) {
+				String key = ruleKey(rule.manager, rule.id);
+				rule.categories.clear();
+				rule.desc = originalDescriptions.getOrDefault(key, rule.desc);
+				rule.type = originalTypes.getOrDefault(key, rule.type);
+				rule.options = new ArrayList<>(originalOptions.getOrDefault(key, rule.options));
+			}
+		}
 		if (changed) {
 			version++;
 		}
@@ -263,9 +364,13 @@ public final class CarpetRuleStore {
 
 	public static List<Rule> byCategory(String cat) {
 		ensureLoaded();
+		Category category = serverCategories.get(cat);
+		if (category == null) {
+			return Collections.emptyList();
+		}
 		List<Rule> out = new ArrayList<>();
 		for (Rule r : all()) {
-			if (cat.equals(r.cat)) {
+			if (r.manager.equals(category.manager()) && r.categories.contains(category.name())) {
 				out.add(r);
 			}
 		}
@@ -290,21 +395,32 @@ public final class CarpetRuleStore {
 	}
 
 	public static String categoryShortName(String cat) {
-		for (String[] entry : CATEGORIES) {
-			if (entry[0].equals(cat)) {
-				return entry[1];
-			}
-		}
-		return cat;
+		Category category = serverCategories.get(cat);
+		return category == null ? cat : categoryLabel(category);
 	}
 
 	public static String categoryFullName(String cat) {
-		for (String[] entry : CATEGORIES) {
-			if (entry[0].equals(cat)) {
-				return entry[2];
-			}
-		}
-		return cat;
+		Category category = serverCategories.get(cat);
+		return category == null ? cat : categoryLabel(category);
+	}
+
+	private static String categoryLabel(Category category) {
+		return category.manager().equals("carpet")
+				? category.name()
+				: modDisplayName(category.manager()) + " · " + category.name();
+	}
+
+	public static String categoryKey(String manager, String category) {
+		return manager + ":" + category;
+	}
+
+	private static String ruleKey(String manager, String id) {
+		return manager + ":" + id;
+	}
+
+	private static boolean containsRuleId(String text, String id) {
+		return Pattern.compile("(?<![A-Za-z0-9_])" + Pattern.quote(id) + "(?![A-Za-z0-9_])")
+				.matcher(text).find();
 	}
 
 	public static String modDisplayName(String mod) {

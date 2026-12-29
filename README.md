@@ -21,7 +21,7 @@ Minecraft 26.1 之后各稳定正式版的 Fabric **纯客户端**工程，提�
 - **26.1 / 26.1.1 的 Masa 依赖**：masa maven 没有单独发布 26.1 / 26.1.1 的 MaLiLib / Tweakeroo 制品，构建时使用 `malilib-fabric-26.1.2:0.28.14` 与 `tweakeroo-fabric-26.1.2:0.28.12`（其 `fabric.mod.json` 声明 `minecraft ~26.1`，覆盖 26.1.x）。Minecraft 本体与 Fabric API 仍分别按 26.1 / 26.1.1 实际版本编译验证。
 - **其他联动模组**：Carpet、carpet-org-addition、AllMusic 都通过服务端指令与 Tab 补全交互，本模组不直接链接它们的类，服务端对应版本正常提供指令即可；Litematica / MiniHUD / ItemScroller 只在主界面显示版本号，不参与编译，安装与 MC 版本匹配的版本即可。Tweakeroo 的假人视角控制按各版本制品编译。
 - **AllMusic 可选**：客户端未安装 `allmusic_client` 时，主界面的点歌入口会自动隐藏；安装后显示。点歌功能仍需服务器提供对应的 AllMusic 指令。
-- **Carpet 规则发现**：进入服务器后扫描服务端 Brigadier 指令树，识别 `/carpet` 及提供 `setDefault` / `removeDefault` 的规则管理器，再用 Tab 补全动态发现规则 ID 与选项。扩展规则会进入「扩展」分类，并通过所属管理器命令查询或设置；没有统一 API 元数据的规则以 ID 显示。该流程只请求补全，不发送探测聊天命令。
+- **Carpet 规则发现**：进入服务器后扫描服务端 Brigadier 指令树，识别 `/carpet` 及提供 `setDefault` / `removeDefault` 的规则管理器，再用 Tab 补全发现 Carpet 原生分类、规则 ID 与选项。分类规则仅在点击对应分类时按需查询；查询规则时解析服务端返回的描述、Tags、当前值和选项。扩展规则通过所属管理器命令查询或设置；没有统一 API 元数据的规则以 ID 显示。自动发现阶段只请求补全，不发送探测聊天命令。
 - **游戏运行要求**：Java 25+（Minecraft 26.x 要求），Fabric Loader >= 0.19.5，Fabric API 使用上表对应版本（或同版本更新版本）。
 
 ## 构建

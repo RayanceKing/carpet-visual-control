@@ -23,7 +23,7 @@ import com.cvc.client.carpet.CarpetStateStore;
 import com.cvc.client.fakeplayer.FakePlayerStore;
 
 /**
- * Carpet 设置页面：全部/收藏 + 17 个分类 + 搜索 + 规则列表（右侧显示状态） + 详情/设置/查询/锁定面板。
+ * Carpet 设置页面：全部/收藏 + 服务器原生分类 + 搜索 + 规则列表（右侧显示状态） + 详情/设置/查询/锁定面板。
  */
 public class CarpetSettingsScreen extends Screen {
 	private static final int PANEL_W = 460;
@@ -48,7 +48,7 @@ public class CarpetSettingsScreen extends Screen {
 	private int dx;
 	private int dw;
 
-	private String selectedCat = "C1";
+	private String selectedCat = "ALL";
 	private String query = "";
 	private int page = 0;
 	private Rule selectedRule = null;
@@ -165,11 +165,13 @@ public class CarpetSettingsScreen extends Screen {
 		CategoryButton favBtn = new CategoryButton(bx + 59, oy + 6, 56, 16, "FAV", "收藏");
 		addRenderableWidget(favBtn);
 		categoryWidgets.add(favBtn);
-		for (int i = 0; i < CarpetRuleStore.CATEGORIES.length; i++) {
-			String[] entry = CarpetRuleStore.CATEGORIES[i];
+		List<CarpetRuleStore.Category> categories = CarpetRuleStore.categories();
+		for (int i = 0; i < categories.size(); i++) {
+			CarpetRuleStore.Category entry = categories.get(i);
 			int col = i % 2;
 			int row = i / 2;
-			CategoryButton btn = new CategoryButton(bx + col * 59, oy + 25 + row * 16, 56, 15, entry[0], entry[1]);
+			CategoryButton btn = new CategoryButton(bx + col * 59, oy + 25 + row * 16, 56, 15,
+					entry.key(), CarpetRuleStore.categoryShortName(entry.key()));
 			addRenderableWidget(btn);
 			categoryWidgets.add(btn);
 		}
@@ -352,8 +354,8 @@ public class CarpetSettingsScreen extends Screen {
 			message = "请先选择一条规则";
 			return;
 		}
+		CarpetStateStore.beginQuery(selectedRule);
 		FakePlayerStore.sendCommand(selectedRule.manager + " " + selectedRule.id);
-		CarpetStateStore.beginQuery(CarpetStateStore.stateKey(selectedRule));
 		message = "已发送查询，回复后自动更新状态";
 	}
 
@@ -385,6 +387,10 @@ public class CarpetSettingsScreen extends Screen {
 			// 自动识别到新的扩展规则或选项：刷新分类和列表
 			ruleVersion = CarpetRuleStore.getVersion();
 			rebuildCategories();
+			if (!"ALL".equals(selectedCat) && !"FAV".equals(selectedCat)
+					&& CarpetRuleStore.categories().stream().noneMatch(category -> category.key().equals(selectedCat))) {
+				selectedCat = "ALL";
+			}
 			refreshRules();
 			if (selectedRule != null && !CarpetRuleStore.hasRule(selectedRule)) {
 				selectedRule = null;
@@ -415,8 +421,8 @@ public class CarpetSettingsScreen extends Screen {
 		}
 		if (!queryQueue.isEmpty() && now >= nextQueryAt) {
 			Rule rule = queryQueue.removeFirst();
+			CarpetStateStore.beginQuery(rule);
 			FakePlayerStore.sendCommand(rule.manager + " " + rule.id);
-			CarpetStateStore.beginQuery(CarpetStateStore.stateKey(rule));
 			queryInFlight = true;
 			querySentAt = now;
 			queryDone++;
@@ -739,6 +745,14 @@ public class CarpetSettingsScreen extends Screen {
 				searchBox.setValue("");
 			}
 			page = 0;
+			CarpetRuleStore.Category category = CarpetRuleStore.categories().stream()
+					.filter(item -> item.key().equals(this.key))
+					.findFirst()
+					.orElse(null);
+			if (category != null && CarpetRuleStore.isServerCategory(this.key)) {
+				CarpetStateStore.beginCategoryQuery(category.manager(), category.name());
+				FakePlayerStore.sendCommand(category.manager() + " list " + category.name());
+			}
 			refreshRules();
 		}
 
