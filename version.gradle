@@ -1,0 +1,299 @@
+import java.nio.charset.StandardCharsets
+
+apply plugin: (project.name == '1.21.11'
+		? 'net.fabricmc.fabric-loom-remap'
+		: 'net.fabricmc.fabric-loom')
+apply plugin: 'maven-publish'
+
+def mc = project.name
+def isLts = mc == '1.21.11'
+def javaVersion = isLts ? 21 : 25
+def sourceRoot = rootProject.file('src')
+
+def isModern261 = mc.startsWith('26.')
+// 26.2 起打开/获取当前界面改为 Minecraft.gui.screen()
+// 26.3 起输入/窗口 API 换代（SDL、InputConstants 新常量、Minecraft.gui.screen() 但保留 getWindow）
+// 26.4 起 GUI 渲染签名与命令补全 API 换代（GuiGraphicsExtractor 单参、SuggestionBox）
+// 源码用 //#if MC262 / //#if MC263 / //#if MC264 条件块区分
+def isModern262 = mc in ['26.2', '26.3', '26.4', '26.4.1']
+def isModern263 = mc in ['26.3', '26.4', '26.4.1']
+def isModern = mc in ['26.4', '26.4.1']
+
+def fabricApiVersions = [
+	'1.21.11': '0.141.6+1.21.11',
+	'26.1'  : '0.145.1+26.1',
+	'26.1.1': '0.145.4+26.1.1',
+	'26.1.2': '0.155.5+26.1.2',
+	'26.2'  : '0.161.2+26.2',
+	'26.3'  : '0.170.0+26.3',
+	'26.4'  : '0.169.4+26.4',
+	'26.4.1': '0.170.1+26.4.1'
+]
+
+// Masa 全家桶在各 MC 版本上的最新正式版；26.1 / 26.1.1 没有单独制品，沿用 26.1.2（依赖 minecraft ~26.1）
+def masaDeps = [
+	'1.21.11': [
+		depMc: '1.21.11',
+		malilib: '0.27.21',
+		tweakeroo: '0.27.16',
+		litematica: '0.26.17',
+		minihud: '0.38.17',
+		itemscroller: '0.30.8'
+	],
+	'26.1'  : [ depMc: '26.1.2', malilib: '0.28.14', tweakeroo: '0.28.12' ],
+	'26.1.1': [ depMc: '26.1.2', malilib: '0.28.14', tweakeroo: '0.28.12' ],
+	'26.1.2': [ depMc: '26.1.2', malilib: '0.28.14', tweakeroo: '0.28.12' ],
+	'26.2'  : [ depMc: '26.2',   malilib: '0.29.8',  tweakeroo: '0.29.7'  ],
+	'26.3'  : [ depMc: '26.3',   malilib: '0.30.4',  tweakeroo: '0.30.3'  ],
+	'26.4'  : [ depMc: '26.4',   malilib: '0.31.0',  tweakeroo: '0.31.1'  ],
+	'26.4.1': [ depMc: '26.4.1', malilib: '0.31.2',  tweakeroo: '0.31.3'  ]
+]
+
+def mcRanges = [
+	'1.21.11': '~1.21.11',
+	'26.1'  : '>=26.1 <26.1.1',
+	'26.1.1': '>=26.1.1 <26.1.2',
+	'26.1.2': '>=26.1.2 <26.2',
+	'26.2'  : '>=26.2 <26.3',
+	'26.3'  : '>=26.3 <26.4',
+	'26.4'  : '>=26.4 <26.4.1',
+	'26.4.1': '>=26.4.1 <26.5'
+]
+
+if (!fabricApiVersions.containsKey(mc)) {
+	throw new GradleException("不支持的 minecraft_version: ${mc}")
+}
+
+version = "${rootProject.ext.resolvedModVersion}+mc${mc}"
+def fabricApiVersion = fabricApiVersions[mc]
+def masa = masaDeps[mc]
+def mcRange = mcRanges[mc]
+
+// ---------- 轻量源码预处理：每个版本子工程使用同一份源码 ----------
+def generatedRoot = layout.buildDirectory.dir("generated/preprocessed")
+def preprocessSources = tasks.register("preprocessSources") {
+	def mainIn = new File(sourceRoot, "main/java")
+	def clientIn = new File(sourceRoot, "client/java")
+	def outRoot = generatedRoot.get().asFile
+	def legacy = isLts
+	def modern261 = isModern261
+	def modern262 = isModern262
+	def modern263 = isModern263
+	def modern = isModern
+	inputs.property("mc12111", legacy)
+	inputs.property("mc261", modern261)
+	inputs.property("mc262", modern262)
+	inputs.property("mc263", modern263)
+	if (mainIn.exists()) {
+		inputs.dir(mainIn)
+	}
+	if (clientIn.exists()) {
+		inputs.dir(clientIn)
+	}
+	inputs.property("mcVersion", mc)
+	outputs.dir(outRoot)
+	doLast {
+		outRoot.deleteDir()
+		["main", "client"].each { env ->
+			File srcDir = (env == "main") ? mainIn : clientIn
+			if (!srcDir.exists()) {
+				return
+			}
+			File dstDir = new File(outRoot, "${env}/java")
+			srcDir.eachFileRecurse { File f ->
+				if (!f.isFile() || !f.name.endsWith(".java")) {
+					return
+				}
+				String rel = srcDir.toPath().relativize(f.toPath()).toString()
+				File outFile = new File(dstDir, rel)
+				outFile.parentFile.mkdirs()
+				List<String> outLines = []
+				// 每层：[parentActive, 当前是否输出, 条件值, 是否已出现 else]
+				Deque<Map> stack = new ArrayDeque<>()
+				f.eachLine("UTF-8") { String line ->
+					String t = line.trim()
+					def m = (t =~ /^\/\/#(if|else|endif)\s*(.*)$/)
+					if (m.matches()) {
+						String kind = m.group(1)
+						if (kind == "if") {
+							String cond = m.group(2).trim()
+							boolean parentActive = stack.isEmpty() ? true : (boolean) stack.peek().active
+							boolean value = false
+							if (cond == "MC12111") {
+								value = legacy
+							} else if (cond == "!MC12111") {
+								value = !legacy
+							} else if (cond == "MC261") {
+								value = modern261
+							} else if (cond == "!MC261") {
+								value = !modern261
+							} else if (cond == "MC264") {
+								value = modern
+							} else if (cond == "!MC264") {
+								value = !modern
+							} else if (cond == "MC263") {
+								value = modern263
+							} else if (cond == "!MC263") {
+								value = !modern263
+							} else if (cond == "MC262") {
+								value = modern262
+							} else if (cond == "!MC262") {
+								value = !modern262
+							}
+							stack.push([ parentActive: parentActive, active: parentActive && value, cond: value, elseSeen: false ])
+						} else if (kind == "else") {
+							Map top = stack.peek()
+							top.active = top.parentActive && !top.cond
+							top.elseSeen = true
+						} else if (kind == "endif") {
+							if (!stack.isEmpty()) {
+								stack.pop()
+							}
+						}
+						return
+					}
+					boolean active = stack.isEmpty() ? true : (boolean) stack.peek().active
+					if (active) {
+						if (legacy) {
+							line = line
+									.replace('GuiGraphicsExtractor', 'GuiGraphics')
+									.replace('extractWidgetRenderState(', 'renderWidget(')
+									.replace('extractRenderState(', 'render(')
+									.replace('.text(', '.drawString(')
+									.replace('.centeredText(', '.drawCenteredString(')
+									.replace('setScreenAndShow(', 'setScreen(')
+						}
+						outLines.add(line)
+					}
+				}
+				outFile.setText(outLines.join("\n") + "\n", StandardCharsets.UTF_8.name())
+			}
+		}
+	}
+}
+
+repositories {
+	// Masa 制品只存在于 Masa 仓库；若先请求 Maven Central，多版本并行构建容易触发 429
+	exclusiveContent {
+		forRepository {
+			maven {
+				name = 'Masa'
+				url = 'https://masa.dy.fi/maven/sakura-ryoko'
+			}
+		}
+		filter {
+			includeGroupByRegex 'fi\\.dy\\.masa.*'
+		}
+	}
+}
+
+loom {
+	splitEnvironmentSourceSets()
+
+	mods {
+		"carpet-visual-control" {
+			sourceSet sourceSets.main
+			sourceSet sourceSets.client
+		}
+	}
+}
+
+sourceSets {
+	main {
+		java.srcDirs = [ new File(generatedRoot.get().asFile, "main/java") ]
+		resources.srcDirs = [ new File(sourceRoot, "main/resources") ]
+	}
+	client {
+		java.srcDirs = [ new File(generatedRoot.get().asFile, "client/java") ]
+		resources.srcDirs = [ new File(sourceRoot, "client/resources") ]
+	}
+}
+
+tasks.named("compileJava") {
+	dependsOn(preprocessSources)
+}
+tasks.named("compileClientJava") {
+	dependsOn(preprocessSources)
+}
+tasks.matching { it.name == "sourcesJar" }.configureEach {
+	dependsOn(preprocessSources)
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${mc}"
+	if (isLts) {
+		mappings loom.officialMojangMappings()
+	}
+	def modConfiguration = isLts ? 'modImplementation' : 'implementation'
+	add(modConfiguration, "net.fabricmc:fabric-loader:${project.loader_version}")
+	add(modConfiguration, "net.fabricmc.fabric-api:fabric-api:${fabricApiVersion}")
+
+	add(modConfiguration, "fi.dy.masa.malilib:malilib-fabric-${masa.depMc}:${masa.malilib}") {
+		exclude group: 'me.fallenbreath'
+		exclude group: 'com.google.code.findbugs'
+		exclude group: 'net.fabricmc', module: 'fabric-loader'
+	}
+	add(modConfiguration, "fi.dy.masa.tweakeroo:tweakeroo-fabric-${masa.depMc}:${masa.tweakeroo}") {
+		exclude group: 'me.fallenbreath'
+		exclude group: 'com.google.code.findbugs'
+		exclude group: 'net.fabricmc', module: 'fabric-loader'
+	}
+	if (isLts) {
+		[
+			"fi.dy.masa.litematica:litematica-fabric-1.21.11:${masa.litematica}",
+			"fi.dy.masa.minihud:minihud-fabric-1.21.11:${masa.minihud}",
+			"fi.dy.masa.itemscroller:itemscroller-fabric-1.21.11:${masa.itemscroller}"
+		].each { dependency ->
+			add(modConfiguration, dependency) {
+				exclude group: 'me.fallenbreath'
+				exclude group: 'com.google.code.findbugs'
+				exclude group: 'net.fabricmc', module: 'fabric-loader'
+			}
+		}
+	}
+}
+
+processResources {
+	def ver = project.version
+	def range = mcRange
+	def mixinCompatibility = "JAVA_${javaVersion}"
+	inputs.property "version", ver
+	inputs.property "mc_range", range
+	inputs.property "mixin_compatibility", mixinCompatibility
+	filesMatching("fabric.mod.json") {
+		expand "version": ver, "mc_range": range, "java_min": javaVersion
+	}
+	filesMatching("*.mixins.json") {
+		expand "mixin_compatibility": mixinCompatibility
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = javaVersion
+	it.options.encoding = "UTF-8"
+}
+
+java {
+	withSourcesJar()
+	sourceCompatibility = JavaVersion.toVersion(javaVersion)
+	targetCompatibility = JavaVersion.toVersion(javaVersion)
+}
+
+jar {
+	def archiveBaseName = 'carpet-visual-control'
+	base.archivesName = archiveBaseName
+	inputs.property "archiveBaseName", archiveBaseName
+	from("LICENSE") {
+		rename { "${it}_${archiveBaseName}" }
+	}
+}
+
+publishing {
+	publications {
+		create("mavenJava", MavenPublication) {
+			from components.java
+		}
+	}
+	repositories {
+	}
+}

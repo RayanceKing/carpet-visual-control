@@ -9,3 +9,8 @@ pluginManagement {
 }
 
 rootProject.name = 'carpet-visual-control'
+
+new groovy.json.JsonSlurper().parse(file('minecraft_versions.json')).each { String mcVersion ->
+	include(":${mcVersion}")
+	project(":${mcVersion}").projectDir = file("versions/${mcVersion}")
+}

@@ -6,6 +6,7 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
+import com.cvc.client.CvcClient;
 import com.cvc.client.task.TaskStore;
 
 /**
@@ -104,8 +105,7 @@ public class TaskConfirmScreen extends Screen {
 	private void confirm() {
 		String error = TaskStore.start(taskId);
 		if (this.minecraft != null && this.minecraft.player != null) {
-			this.minecraft.player.sendOverlayMessage(
-					Component.literal(error != null ? error : "开始执行: " + taskName));
+			CvcClient.sendOverlayMessage(Component.literal(error != null ? error : "开始执行: " + taskName));
 		}
 		if (this.minecraft != null) {
 			this.minecraft.setScreenAndShow(confirmTarget);

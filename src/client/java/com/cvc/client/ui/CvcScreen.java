@@ -15,6 +15,7 @@ import fi.dy.masa.malilib.gui.GuiBase;
 import fi.dy.masa.malilib.gui.button.ButtonGeneric;
 import fi.dy.masa.malilib.render.GuiContext;
 
+import com.cvc.client.CvcClient;
 import com.cvc.client.fakeplayer.FakePlayerStore;
 import com.cvc.client.home.HomeLayoutStore;
 import com.cvc.client.music.AllMusicStore;
@@ -239,8 +240,7 @@ public class CvcScreen extends GuiBase {
 		}
 		String error = TaskStore.start(id);
 		if (this.minecraft != null && this.minecraft.player != null) {
-			this.minecraft.player.sendOverlayMessage(
-					Component.literal(error != null ? error : "开始执行: " + name));
+			CvcClient.sendOverlayMessage(Component.literal(error != null ? error : "开始执行: " + name));
 		}
 		if (error == null && this.minecraft != null) {
 			FakePlayerStore.setLastPage("main");

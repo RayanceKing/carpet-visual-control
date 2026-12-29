@@ -3,14 +3,22 @@ package com.cvc.client;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+//#if MC12111
+import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+//#else
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+//#endif
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 
+//#if MC12111
+import org.lwjgl.glfw.GLFW;
+//#endif
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -56,6 +64,13 @@ public class CvcClient implements ClientModInitializer {
 			LOGGER.warn("[CVC] 注册到 MaLiLib 配置切换下拉栏失败: {}", t.toString());
 		}
 
+//#if MC12111
+		openMenuKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+				"key." + MOD_ID + ".open_menu",
+				InputConstants.Type.KEYSYM,
+				GLFW.GLFW_KEY_K,
+				KEY_CATEGORY));
+//#else
 		openMenuKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
 				"key." + MOD_ID + ".open_menu",
 //#if MC263
@@ -65,6 +80,7 @@ public class CvcClient implements ClientModInitializer {
 //#endif
 				InputConstants.KEY_K,
 				KEY_CATEGORY));
+//#endif
 
 		// 读取指令任务并登记任务快捷键
 		TaskStore.load();
@@ -142,6 +158,18 @@ public class CvcClient implements ClientModInitializer {
 //#else
 		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath(MOD_ID, "range_warning"),
 				(graphics, deltaTracker) -> BotViewState.renderRangeWarning(graphics));
+//#endif
+	}
+
+	public static void sendOverlayMessage(Component message) {
+		var player = Minecraft.getInstance().player;
+		if (player == null) {
+			return;
+		}
+//#if MC12111
+		player.displayClientMessage(message, true);
+//#else
+		player.sendOverlayMessage(message);
 //#endif
 	}
 }

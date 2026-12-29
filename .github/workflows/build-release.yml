@@ -10,6 +10,7 @@ on:
         default: all
         options:
           - all
+          - '1.21.11'
           - '26.1'
           - '26.1.1'
           - '26.1.2'
@@ -49,6 +50,13 @@ jobs:
       publish: ${{ steps.targets.outputs.publish }}
       fallback_tag: ${{ steps.targets.outputs.fallback_tag }}
     steps:
+      - name: Configure Git for SHA-256 repository
+        run: git config --global init.defaultObjectFormat sha256
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 1
+          persist-credentials: false
       - id: targets
         shell: bash
         env:
@@ -59,7 +67,7 @@ jobs:
           INPUT_UPLOAD: ${{ inputs.upload_to_release }}
           INPUT_TAG: ${{ inputs.release_tag }}
         run: |
-          ALL='["26.1","26.1.1","26.1.2","26.2","26.3","26.4","26.4.1"]'
+          ALL="$(jq -c . minecraft_versions.json)"
           if [[ "$EVENT_NAME" == "push" && "$REF_TYPE" == "tag" ]]; then
             # tag 新建或更新：构建全部版本并发布
             trigger=tag
@@ -86,7 +94,7 @@ jobs:
               elif [[ "$REF_TYPE" == "tag" && -n "$REF_NAME" ]]; then
                 fallback_tag="$REF_NAME"
               else
-                fallback_tag="v0.1.0"
+                fallback_tag="v1.0.0"
               fi
             else
               publish=false
@@ -132,9 +140,9 @@ jobs:
           MINECRAFT_VERSION: ${{ matrix.minecraft_version }}
         run: |
           # 偶发的 429 / 网络抖动重试一次
-          ./gradlew build "-Pminecraft_version=$MINECRAFT_VERSION" --console=plain \
-            || ./gradlew build "-Pminecraft_version=$MINECRAFT_VERSION" --console=plain
-          cd build/libs
+          ./gradlew ":${MINECRAFT_VERSION}:build" --console=plain \
+            || ./gradlew ":${MINECRAFT_VERSION}:build" --console=plain
+          cd "versions/${MINECRAFT_VERSION}/build/libs"
           jar="$(ls -1 carpet-visual-control-*+mc${MINECRAFT_VERSION}.jar | head -n 1)"
           test -f "$jar"
           sha256sum "$jar" > "$jar.sha256"
@@ -143,8 +151,8 @@ jobs:
         with:
           name: cvc-${{ matrix.minecraft_version }}
           path: |
-            build/libs/carpet-visual-control-*+mc${{ matrix.minecraft_version }}.jar
-            build/libs/carpet-visual-control-*+mc${{ matrix.minecraft_version }}.jar.sha256
+            versions/${{ matrix.minecraft_version }}/build/libs/carpet-visual-control-*+mc${{ matrix.minecraft_version }}.jar
+            versions/${{ matrix.minecraft_version }}/build/libs/carpet-visual-control-*+mc${{ matrix.minecraft_version }}.jar.sha256
           if-no-files-found: error
           retention-days: 7
 

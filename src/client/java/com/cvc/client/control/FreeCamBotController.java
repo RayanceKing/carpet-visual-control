@@ -525,7 +525,7 @@ public final class FreeCamBotController {
 	private static void chat(String text) {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.player != null) {
-			mc.player.sendOverlayMessage(Component.literal("[CVC] " + text));
+			CvcClient.sendOverlayMessage(Component.literal("[CVC] " + text));
 		}
 	}
 }

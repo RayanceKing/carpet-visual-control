@@ -619,7 +619,7 @@ public final class FakePlayerStore {
 	private static void notifySafeAfk(String text) {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc != null && mc.player != null) {
-			mc.player.sendOverlayMessage(Component.literal(text));
+			CvcClient.sendOverlayMessage(Component.literal(text));
 		}
 	}
 }
