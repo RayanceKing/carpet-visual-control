@@ -45,6 +45,7 @@ public final class CarpetRuleStore {
 	private static final Set<String> staticIds = new HashSet<>();
 	private static final List<Rule> dynamicRules = new ArrayList<>();
 	private static final Map<String, Category> serverCategories = new LinkedHashMap<>();
+	private static final Map<String, String> serverCategoryLabels = new HashMap<>();
 	private static final Map<String, String> originalDescriptions = new HashMap<>();
 	private static final Map<String, String> originalTypes = new HashMap<>();
 	private static final Map<String, List<String>> originalOptions = new HashMap<>();
@@ -202,6 +203,26 @@ public final class CarpetRuleStore {
 		return serverCategories.containsKey(categoryKey);
 	}
 
+	public static void setServerCategoryLabel(String manager, String category, String label) {
+		if (manager == null || manager.isBlank() || category == null || category.isBlank()
+				|| label == null || label.isBlank()) {
+			return;
+		}
+		String key = categoryKey(manager, category);
+		Category item = new Category(key, manager, category);
+		boolean changed = serverCategories.putIfAbsent(key, item) == null;
+		String cleanLabel = label.trim();
+		if (cleanLabel.startsWith("[") && cleanLabel.endsWith("]") && cleanLabel.length() > 2) {
+			cleanLabel = cleanLabel.substring(1, cleanLabel.length() - 1).trim();
+		}
+		if (!cleanLabel.isEmpty() && !cleanLabel.equals(serverCategoryLabels.put(key, cleanLabel))) {
+			changed = true;
+		}
+		if (changed) {
+			version++;
+		}
+	}
+
 	public static void setServerCategories(String manager, List<String> categories) {
 		Map<String, Category> next = new LinkedHashMap<>(serverCategories);
 		next.entrySet().removeIf(entry -> entry.getValue().manager().equals(manager));
@@ -257,19 +278,14 @@ public final class CarpetRuleStore {
 		if (categories != null) {
 			List<String> next = new ArrayList<>();
 			for (String category : categories) {
-				if (category != null && !category.isBlank() && !next.contains(category)) {
-					next.add(category);
+				String canonical = resolveCategoryName(rule.manager, category);
+				if (canonical != null && !next.contains(canonical)) {
+					next.add(canonical);
 				}
 			}
-			if (!rule.categories.equals(next)) {
+			if ((!next.isEmpty() || categories.isEmpty()) && !rule.categories.equals(next)) {
 				rule.categories = next;
 				changed = true;
-			}
-			for (String category : next) {
-				Category item = new Category(categoryKey(rule.manager, category), rule.manager, category);
-				if (serverCategories.putIfAbsent(item.key(), item) == null) {
-					changed = true;
-				}
 			}
 		}
 		if (options != null) {
@@ -289,6 +305,22 @@ public final class CarpetRuleStore {
 		if (changed) {
 			version++;
 		}
+	}
+
+	private static String resolveCategoryName(String manager, String category) {
+		if (category == null || category.isBlank()) {
+			return null;
+		}
+		Category exact = serverCategories.get(categoryKey(manager, category));
+		if (exact != null) {
+			return exact.name();
+		}
+		for (Category known : serverCategories.values()) {
+			if (known.manager().equals(manager) && category.equals(serverCategoryLabels.get(known.key()))) {
+				return known.name();
+			}
+		}
+		return null;
 	}
 
 	/** 把补全得到的可选取值写入动态规则（含 true/false 时按布尔规则处理） */
@@ -334,6 +366,10 @@ public final class CarpetRuleStore {
 		}
 		if (!serverCategories.isEmpty()) {
 			serverCategories.clear();
+			changed = true;
+		}
+		if (!serverCategoryLabels.isEmpty()) {
+			serverCategoryLabels.clear();
 			changed = true;
 		}
 		if (rules != null) {
@@ -405,6 +441,10 @@ public final class CarpetRuleStore {
 	}
 
 	private static String categoryLabel(Category category) {
+		String serverLabel = serverCategoryLabels.get(category.key());
+		if (serverLabel != null && !serverLabel.isBlank()) {
+			return serverLabel;
+		}
 		return category.manager().equals("carpet")
 				? category.name()
 				: modDisplayName(category.manager()) + " · " + category.name();

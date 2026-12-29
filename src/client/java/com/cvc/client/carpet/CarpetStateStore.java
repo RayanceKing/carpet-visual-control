@@ -15,6 +15,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 
 import com.google.gson.Gson;
@@ -60,6 +61,8 @@ public final class CarpetStateStore {
 	private static String pendingCategoryContext;
 	private static long pendingCategoryTime;
 	private static final Pattern BRACKET_VALUE = Pattern.compile("\\[([^\\]]+)]");
+	private static final Pattern CATEGORY_LIST_COMMAND =
+			Pattern.compile("^!?/?([A-Za-z][A-Za-z0-9_.-]*)\\s+list\\s+(\\S+)$");
 
 	private CarpetStateStore() {
 	}
@@ -259,6 +262,7 @@ public final class CarpetStateStore {
 		if (message == null) {
 			return;
 		}
+		captureServerCategoryLabels(message);
 		long now = System.currentTimeMillis();
 		String currentCtx = FakePlayerStore.getContextKey();
 		String text = message.getString().replaceAll("\u00A7.", "").trim();
@@ -321,6 +325,19 @@ public final class CarpetStateStore {
 		save();
 		CvcClient.LOGGER.info("[CVC] 同步 Carpet 规则状态: {} = {} {}", queriedId, value,
 				modified ? "(modified)" : "(default)");
+	}
+
+	private static void captureServerCategoryLabels(Component component) {
+		ClickEvent click = component.getStyle().getClickEvent();
+		if (click instanceof ClickEvent.RunCommand runCommand) {
+			Matcher matcher = CATEGORY_LIST_COMMAND.matcher(runCommand.command().trim());
+			if (matcher.matches()) {
+				CarpetRuleStore.setServerCategoryLabel(matcher.group(1), matcher.group(2), component.getString());
+			}
+		}
+		for (Component sibling : component.getSiblings()) {
+			captureServerCategoryLabels(sibling);
+		}
 	}
 
 	private static void parseRuleDetails(String text) {

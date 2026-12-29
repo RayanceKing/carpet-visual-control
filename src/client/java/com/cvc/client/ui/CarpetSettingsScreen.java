@@ -29,6 +29,7 @@ public class CarpetSettingsScreen extends Screen {
 	private static final int PANEL_W = 460;
 	private static final int PANEL_H = 256;
 	private static final int PAGE_SIZE = 10;
+	private static final int CATEGORY_PAGE_SIZE = 18;
 
 	private static final int COLOR_WHITE = 0xFFFFFFFF;
 	private static final int COLOR_GRAY = 0xFF9A9A9A;
@@ -51,6 +52,7 @@ public class CarpetSettingsScreen extends Screen {
 	private String selectedCat = "ALL";
 	private String query = "";
 	private int page = 0;
+	private int categoryPage = 0;
 	private Rule selectedRule = null;
 	private String message = "选择规则后可查询/设置/锁定";
 	/** 修改规则前的二次确认弹窗内容 */
@@ -68,6 +70,9 @@ public class CarpetSettingsScreen extends Screen {
 	private EditBox valueBox;
 	private Button prevBtn;
 	private Button nextBtn;
+	private Button categoryPrevBtn;
+	private Button categoryNextBtn;
+	private Button categoryPageIndicator;
 	private Button lockBtn;
 	private Button favBtn;
 
@@ -100,7 +105,7 @@ public class CarpetSettingsScreen extends Screen {
 		dynamicWidgets.clear();
 		categoryWidgets.clear();
 
-		// 左侧：全部 / 收藏 + 分类按钮（两列，扩展规则识别出来后自动刷新）
+		// 左侧：全部 / 收藏 + 分类按钮（两列分页，服务器分类变化时自动刷新）
 		rebuildCategories();
 		ruleVersion = CarpetRuleStore.getVersion();
 
@@ -166,14 +171,42 @@ public class CarpetSettingsScreen extends Screen {
 		addRenderableWidget(favBtn);
 		categoryWidgets.add(favBtn);
 		List<CarpetRuleStore.Category> categories = CarpetRuleStore.categories();
-		for (int i = 0; i < categories.size(); i++) {
-			CarpetRuleStore.Category entry = categories.get(i);
+		int pageCount = Math.max(1, (categories.size() + CATEGORY_PAGE_SIZE - 1) / CATEGORY_PAGE_SIZE);
+		categoryPage = Math.max(0, Math.min(categoryPage, pageCount - 1));
+		int start = categoryPage * CATEGORY_PAGE_SIZE;
+		for (int i = 0; i < CATEGORY_PAGE_SIZE && start + i < categories.size(); i++) {
+			CarpetRuleStore.Category entry = categories.get(start + i);
 			int col = i % 2;
 			int row = i / 2;
 			CategoryButton btn = new CategoryButton(bx + col * 59, oy + 25 + row * 16, 56, 15,
 					entry.key(), CarpetRuleStore.categoryShortName(entry.key()));
 			addRenderableWidget(btn);
 			categoryWidgets.add(btn);
+		}
+		categoryPrevBtn = Button.builder(Component.literal("<"), b -> changeCategoryPage(-1))
+				.bounds(bx, oy + 215, 22, 16).build();
+		categoryPrevBtn.active = categoryPage > 0;
+		addRenderableWidget(categoryPrevBtn);
+		categoryWidgets.add(categoryPrevBtn);
+		categoryPageIndicator = Button.builder(Component.literal((categoryPage + 1) + "/" + pageCount), b -> {
+		}).bounds(bx + 25, oy + 215, 66, 16).build();
+		categoryPageIndicator.active = false;
+		addRenderableWidget(categoryPageIndicator);
+		categoryWidgets.add(categoryPageIndicator);
+		categoryNextBtn = Button.builder(Component.literal(">"), b -> changeCategoryPage(1))
+				.bounds(bx + 94, oy + 215, 22, 16).build();
+		categoryNextBtn.active = categoryPage < pageCount - 1;
+		addRenderableWidget(categoryNextBtn);
+		categoryWidgets.add(categoryNextBtn);
+	}
+
+	private void changeCategoryPage(int delta) {
+		int categoryCount = CarpetRuleStore.categories().size();
+		int pageCount = Math.max(1, (categoryCount + CATEGORY_PAGE_SIZE - 1) / CATEGORY_PAGE_SIZE);
+		int nextPage = Math.max(0, Math.min(categoryPage + delta, pageCount - 1));
+		if (nextPage != categoryPage) {
+			categoryPage = nextPage;
+			rebuildCategories();
 		}
 	}
 
@@ -664,6 +697,16 @@ public class CarpetSettingsScreen extends Screen {
 			return true;
 		}
 		return super.mouseClicked(event, doubleClick);
+	}
+
+	@Override
+	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+		if (mouseX >= bx && mouseX < lx && mouseY >= oy + 25 && mouseY < oy + 169
+				&& CarpetRuleStore.categories().size() > CATEGORY_PAGE_SIZE) {
+			changeCategoryPage(scrollY < 0 ? 1 : -1);
+			return true;
+		}
+		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
 	}
 
 	private void goBack() {
