@@ -22,6 +22,15 @@ public abstract class CameraMixin {
 	@Shadow
 	protected abstract void setPosition(Vec3 position);
 
+	//#if MC261
+	@Inject(method = "alignWithEntity", at = @At("TAIL"))
+	private void cvc$lockToBotEyes(float partialTick, CallbackInfo ci) {
+		Vec3 eye = BotViewState.getEyePosition(partialTick);
+		if (eye != null) {
+			setPosition(eye);
+		}
+	}
+	//#else
 	@Inject(method = "setup", at = @At("TAIL"))
 	private void cvc$lockToBotEyes(Level level, Entity entity, boolean detached, boolean thirdPersonReverse,
 			float partialTick, CallbackInfo ci) {
@@ -30,4 +39,5 @@ public abstract class CameraMixin {
 			setPosition(eye);
 		}
 	}
+	//#endif
 }
