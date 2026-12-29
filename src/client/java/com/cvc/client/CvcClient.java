@@ -70,6 +70,7 @@ public class CvcClient implements ClientModInitializer {
 		TaskStore.load();
 
 		boolean hasTweakeroo = FabricLoader.getInstance().isModLoaded("tweakeroo");
+		boolean hasAllMusic = AllMusicStore.isClientModLoaded();
 
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			while (openMenuKey.consumeClick()) {
@@ -82,7 +83,7 @@ public class CvcClient implements ClientModInitializer {
 						client.setScreenAndShow(new FakePlayerScreen());
 					} else if ("carpet".equals(FakePlayerStore.getLastPage())) {
 						client.setScreenAndShow(new CarpetSettingsScreen());
-					} else if ("music".equals(FakePlayerStore.getLastPage())) {
+					} else if (hasAllMusic && "music".equals(FakePlayerStore.getLastPage())) {
 						client.setScreenAndShow(new AllMusicScreen());
 					} else if ("tasks".equals(FakePlayerStore.getLastPage())) {
 						client.setScreenAndShow(new TaskScreen());

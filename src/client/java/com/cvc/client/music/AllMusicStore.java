@@ -104,6 +104,10 @@ public final class AllMusicStore {
 	private AllMusicStore() {
 	}
 
+	public static boolean isClientModLoaded() {
+		return FabricLoader.getInstance().isModLoaded("allmusic_client");
+	}
+
 	/** 当前搜索音源的 id（空串 = 服务器默认） */
 	public static String getSearchApi() {
 		ensureSettingsLoaded();

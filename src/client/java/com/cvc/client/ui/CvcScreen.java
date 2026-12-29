@@ -17,6 +17,7 @@ import fi.dy.masa.malilib.render.GuiContext;
 
 import com.cvc.client.fakeplayer.FakePlayerStore;
 import com.cvc.client.home.HomeLayoutStore;
+import com.cvc.client.music.AllMusicStore;
 import com.cvc.client.task.TaskStore;
 import com.cvc.client.task.TaskStore.Task;
 
@@ -113,11 +114,13 @@ public class CvcScreen extends GuiBase {
 				this.minecraft.setScreenAndShow(new CarpetSettingsScreen());
 			}
 		});
-		addLayoutButton("music", leftX, y0 + STEP * 2, "点歌", () -> {
-			if (this.minecraft != null) {
-				this.minecraft.setScreenAndShow(new AllMusicScreen());
-			}
-		});
+		if (AllMusicStore.isClientModLoaded()) {
+			addLayoutButton("music", leftX, y0 + STEP * 2, "点歌", () -> {
+				if (this.minecraft != null) {
+					this.minecraft.setScreenAndShow(new AllMusicScreen());
+				}
+			});
+		}
 		addLayoutButton("tasks", leftX, y0 + STEP * 3, "指令任务", () -> {
 			if (this.minecraft != null) {
 				this.minecraft.setScreenAndShow(new TaskScreen());
