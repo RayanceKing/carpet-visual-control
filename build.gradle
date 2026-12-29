@@ -138,9 +138,17 @@ def preprocessSources = tasks.register("preprocessSources") {
 }
 
 repositories {
-	maven {
-		name = 'Masa'
-		url = 'https://masa.dy.fi/maven/sakura-ryoko'
+	// Masa 制品只存在于 Masa 仓库；若先请求 Maven Central，多版本并行构建容易触发 429
+	exclusiveContent {
+		forRepository {
+			maven {
+				name = 'Masa'
+				url = 'https://masa.dy.fi/maven/sakura-ryoko'
+			}
+		}
+		filter {
+			includeGroupByRegex 'fi\\.dy\\.masa.*'
+		}
 	}
 }
 

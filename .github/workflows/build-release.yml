@@ -110,6 +110,7 @@ jobs:
       GIT_DEFAULT_HASH: sha256
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         minecraft_version: ${{ fromJSON(needs.resolve.outputs.versions) }}
     steps:
@@ -130,7 +131,9 @@ jobs:
         env:
           MINECRAFT_VERSION: ${{ matrix.minecraft_version }}
         run: |
-          ./gradlew build "-Pminecraft_version=$MINECRAFT_VERSION" --console=plain
+          # 偶发的 429 / 网络抖动重试一次
+          ./gradlew build "-Pminecraft_version=$MINECRAFT_VERSION" --console=plain \
+            || ./gradlew build "-Pminecraft_version=$MINECRAFT_VERSION" --console=plain
           cd build/libs
           jar="$(ls -1 carpet-visual-control-*+mc${MINECRAFT_VERSION}.jar | head -n 1)"
           test -f "$jar"
