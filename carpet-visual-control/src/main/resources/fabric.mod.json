@@ -1,0 +1,32 @@
+{
+	"schemaVersion": 1,
+	"id": "carpet-visual-control",
+	"version": "${version}",
+	"name": "Carpet Visual Control",
+	"description": "Carpet 假人可视化控制：假人控制、Carpet 设置、AllMusic 点歌、指令任务。纯客户端模组，对服务端无要求。",
+	"authors": [
+		"shutiaoshe"
+	],
+	"license": "MIT",
+	"environment": "client",
+	"entrypoints": {
+		"client": [
+			"com.cvc.client.CvcClient"
+		]
+	},
+	"mixins": [
+		"carpet-visual-control.client.mixins.json"
+	],
+	"depends": {
+		"fabricloader": ">=0.19.5",
+		"minecraft": "~1.21.11",
+		"java": ">=21",
+		"fabric-api": "*"
+	},
+	"suggests": {
+		"malilib": "*",
+		"tweakeroo": "*",
+		"carpet": "*",
+		"allmusic_client": "*"
+	}
+}

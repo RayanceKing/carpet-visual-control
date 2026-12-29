@@ -1,0 +1,100 @@
+plugins {
+	id 'net.fabricmc.fabric-loom-remap' version "${loom_version}"
+	id 'maven-publish'
+}
+
+repositories {
+	maven {
+		name = 'Masa'
+		// masa 的制品实际位于 /maven/sakura-ryoko/ 下
+		url = 'https://masa.dy.fi/maven/sakura-ryoko'
+	}
+}
+
+loom {
+	splitEnvironmentSourceSets()
+
+	mods {
+		"carpet-visual-control" {
+			sourceSet sourceSets.main
+			sourceSet sourceSets.client
+		}
+	}
+}
+
+dependencies {
+	// To change the versions see the gradle.properties file
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	mappings loom.officialMojangMappings()
+	modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+
+	// Fabric API
+	modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+	// Masa 全家桶 (编译期 + 开发环境运行时；正式 jar 不会打包它们)
+	modImplementation("fi.dy.masa.malilib:malilib-fabric-1.21.11:${project.malilib_version}") {
+		exclude group: 'me.fallenbreath'
+		exclude group: 'com.google.code.findbugs'
+		exclude group: 'net.fabricmc', module: 'fabric-loader'
+	}
+	modImplementation("fi.dy.masa.litematica:litematica-fabric-1.21.11:${project.litematica_version}") {
+		exclude group: 'me.fallenbreath'
+		exclude group: 'com.google.code.findbugs'
+		exclude group: 'net.fabricmc', module: 'fabric-loader'
+	}
+	modImplementation("fi.dy.masa.minihud:minihud-fabric-1.21.11:${project.minihud_version}") {
+		exclude group: 'me.fallenbreath'
+		exclude group: 'com.google.code.findbugs'
+		exclude group: 'net.fabricmc', module: 'fabric-loader'
+	}
+	modImplementation("fi.dy.masa.tweakeroo:tweakeroo-fabric-1.21.11:${project.tweakeroo_version}") {
+		exclude group: 'me.fallenbreath'
+		exclude group: 'com.google.code.findbugs'
+		exclude group: 'net.fabricmc', module: 'fabric-loader'
+	}
+	modImplementation("fi.dy.masa.itemscroller:itemscroller-fabric-1.21.11:${project.itemscroller_version}") {
+		exclude group: 'me.fallenbreath'
+		exclude group: 'com.google.code.findbugs'
+		exclude group: 'net.fabricmc', module: 'fabric-loader'
+	}
+}
+
+processResources {
+	def version = project.version
+	inputs.property "version", version
+
+	filesMatching("fabric.mod.json") {
+		expand "version": version
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 21
+}
+
+java {
+	withSourcesJar()
+
+	sourceCompatibility = JavaVersion.VERSION_21
+	targetCompatibility = JavaVersion.VERSION_21
+}
+
+jar {
+	def projectName = project.name
+	inputs.property "projectName", projectName
+
+	from("LICENSE") {
+		rename { "${it}_$projectName"}
+	}
+}
+
+publishing {
+	publications {
+		create("mavenJava", MavenPublication) {
+			from components.java
+		}
+	}
+
+	repositories {
+	}
+}
