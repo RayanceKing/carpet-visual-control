@@ -4,10 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       minecraft_version:
-        description: Minecraft version to build
+        description: 要构建的 Minecraft 版本（all 表示全部版本）
         required: true
         type: choice
+        default: all
         options:
+          - all
           - '26.1'
           - '26.1.1'
           - '26.1.2'
@@ -15,7 +17,15 @@ on:
           - '26.3'
           - '26.4'
           - '26.4.1'
-        default: '26.4.1'
+      upload_to_release:
+        description: 将产物与 SHA256 上传到最新 Release
+        required: false
+        type: boolean
+        default: false
+      release_tag:
+        description: 无可用 Release 时新建 Release 使用的 tag（留空则自动选择）
+        required: false
+        type: string
   push:
     branches:
       - 26.x
@@ -27,39 +37,85 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
-  resolve_targets:
+  resolve:
+    name: Resolve trigger and targets
     runs-on: ubuntu-latest
     outputs:
-      versions: ${{ steps.set_versions.outputs.versions }}
+      trigger: ${{ steps.targets.outputs.trigger }}
+      versions: ${{ steps.targets.outputs.versions }}
+      publish: ${{ steps.targets.outputs.publish }}
+      fallback_tag: ${{ steps.targets.outputs.fallback_tag }}
     steps:
-      - id: set_versions
+      - id: targets
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
           REF_TYPE: ${{ github.ref_type }}
-          REQUESTED_VERSION: ${{ inputs.minecraft_version }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.minecraft_version }}
+          INPUT_UPLOAD: ${{ inputs.upload_to_release }}
+          INPUT_TAG: ${{ inputs.release_tag }}
         run: |
+          ALL='["26.1","26.1.1","26.1.2","26.2","26.3","26.4","26.4.1"]'
+          LATEST='["26.4.1"]'
           if [[ "$EVENT_NAME" == "push" && "$REF_TYPE" == "tag" ]]; then
-            versions='["26.1","26.1.1","26.1.2","26.2","26.3","26.4","26.4.1"]'
-          elif [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
-            versions="$(jq -cn --arg version "$REQUESTED_VERSION" '[$version]')"
+            # tag 新建或更新：构建全部版本并发布
+            trigger=tag
+            versions="$ALL"
+            publish=true
+            fallback_tag="$REF_NAME"
+          elif [[ "$EVENT_NAME" == "push" ]]; then
+            trigger=push
+            versions="$LATEST"
+            publish=false
+            fallback_tag=""
           else
-            versions='["26.4.1"]'
+            trigger=manual
+            if [[ -z "$INPUT_VERSION" || "$INPUT_VERSION" == "all" ]]; then
+              versions="$ALL"
+            else
+              versions="$(jq -cn --arg v "$INPUT_VERSION" '[$v]')"
+            fi
+            if [[ "$INPUT_UPLOAD" == "true" ]]; then
+              publish=true
+              if [[ -n "$INPUT_TAG" ]]; then
+                fallback_tag="$INPUT_TAG"
+              elif [[ "$REF_TYPE" == "tag" && -n "$REF_NAME" ]]; then
+                fallback_tag="$REF_NAME"
+              else
+                fallback_tag="v0.1.0"
+              fi
+            else
+              publish=false
+              fallback_tag=""
+            fi
           fi
-          echo "versions=$versions" >> "$GITHUB_OUTPUT"
+          {
+            echo "trigger=$trigger"
+            echo "versions=$versions"
+            echo "publish=$publish"
+            echo "fallback_tag=$fallback_tag"
+          } >> "$GITHUB_OUTPUT"
+          echo "trigger=$trigger versions=$versions publish=$publish fallback_tag=$fallback_tag"
 
   build:
-    needs: resolve_targets
+    needs: resolve
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        minecraft_version: ${{ fromJSON(needs.resolve_targets.outputs.versions) }}
+        minecraft_version: ${{ fromJSON(needs.resolve.outputs.versions) }}
     steps:
+      # 显式指定 ref 而不用 github.sha：force push 或更新 tag 后旧 SHA 可能已不可达，
+      # checkout 按 SHA 拉取会报 "fatal: couldn't find remote ref <sha>"。
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -70,21 +126,22 @@ jobs:
         run: |
           ./gradlew build "-Pminecraft_version=$MINECRAFT_VERSION" --console=plain
           cd build/libs
-          jar="carpet-visual-control-0.1.0+mc${MINECRAFT_VERSION}.jar"
+          jar="$(ls -1 carpet-visual-control-*+mc${MINECRAFT_VERSION}.jar | head -n 1)"
           test -f "$jar"
           sha256sum "$jar" > "$jar.sha256"
+          cat "$jar.sha256"
       - uses: actions/upload-artifact@v4
         with:
           name: cvc-${{ matrix.minecraft_version }}
           path: |
-            build/libs/carpet-visual-control-0.1.0+mc${{ matrix.minecraft_version }}.jar
-            build/libs/carpet-visual-control-0.1.0+mc${{ matrix.minecraft_version }}.jar.sha256
+            build/libs/carpet-visual-control-*+mc${{ matrix.minecraft_version }}.jar
+            build/libs/carpet-visual-control-*+mc${{ matrix.minecraft_version }}.jar.sha256
           if-no-files-found: error
           retention-days: 7
 
   publish:
-    if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: build
+    if: needs.resolve.outputs.publish == 'true'
+    needs: [resolve, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -99,15 +156,29 @@ jobs:
           cd release-assets
           sha256sum *.jar > SHA256SUMS.txt
           cat SHA256SUMS.txt
-      - name: Create or update the release for this tag
+      - name: Upload artifacts and hashes to latest release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG_NAME: ${{ github.ref_name }}
+          REF_NAME: ${{ github.ref_name }}
+          FALLBACK_TAG: ${{ needs.resolve.outputs.fallback_tag }}
         run: |
-          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
-            gh release upload "$TAG_NAME" release-assets/* --clobber
-          else
-            gh release create "$TAG_NAME" release-assets/* \
-              --title "$TAG_NAME" \
+          set -euo pipefail
+          # 优先更新触发 tag 对应的 release，其次 GitHub 最新正式 release，最后是最新预发布 release
+          releases_json="$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100")"
+          release_tag="$(printf '%s' "$releases_json" | jq -r --arg tag "$REF_NAME" '
+            [.[] | select(.draft == false)] as $list |
+            ($list | map(select(.tag_name == $tag and .prerelease == false)) | .[0].tag_name) //
+            ($list | map(select(.prerelease == false)) | sort_by(.created_at) | reverse | .[0].tag_name) //
+            ($list | sort_by(.created_at) | reverse | .[0].tag_name) //
+            ""
+          ')"
+          if [[ -z "$release_tag" ]]; then
+            release_tag="${FALLBACK_TAG:-$REF_NAME}"
+            echo "No existing release; creating $release_tag"
+            gh release create "$release_tag" release-assets/* \
+              --title "$release_tag" \
               --generate-notes
+          else
+            echo "Uploading artifacts and hashes to release $release_tag"
+            gh release upload "$release_tag" release-assets/* --clobber
           fi
