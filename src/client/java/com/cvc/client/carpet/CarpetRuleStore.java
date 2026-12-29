@@ -23,6 +23,7 @@ import com.cvc.client.CvcClient;
 public final class CarpetRuleStore {
 	public static class Rule {
 		public String id = "";
+		public String manager = "carpet";
 		public String mod = "";
 		public String cat = "";
 		public String name = "";
@@ -84,6 +85,9 @@ public final class CarpetRuleStore {
 						if (r.options == null) {
 							r.options = new ArrayList<>();
 						}
+						if (r.manager == null || r.manager.isBlank()) {
+							r.manager = "carpet";
+						}
 						if (r.type == null) {
 							r.type = "string";
 						}
@@ -114,13 +118,18 @@ public final class CarpetRuleStore {
 		return staticIds.contains(id);
 	}
 
-	public static boolean hasId(String id) {
+	public static boolean hasRule(Rule rule) {
 		ensureLoaded();
-		if (staticIds.contains(id)) {
-			return serverRuleIds == null || serverRuleIds.contains(id);
+		if (rule == null) {
+			return false;
+		}
+		for (Rule r : rules) {
+			if (r.manager.equals(rule.manager) && r.id.equals(rule.id)) {
+				return !r.manager.equals("carpet") || serverRuleIds == null || serverRuleIds.contains(r.id);
+			}
 		}
 		for (Rule r : dynamicRules) {
-			if (r.id.equals(id)) {
+			if (r.manager.equals(rule.manager) && r.id.equals(rule.id)) {
 				return true;
 			}
 		}
@@ -166,26 +175,28 @@ public final class CarpetRuleStore {
 	}
 
 	/** 动态识别出一条服务器上的扩展规则；已存在返回 null */
-	public static Rule addDynamic(String id) {
+	public static Rule addDynamic(String manager, String id) {
 		ensureLoaded();
-		if (id == null || id.isBlank() || staticIds.contains(id)) {
+		if (manager == null || manager.isBlank() || id == null || id.isBlank()
+				|| (manager.equals("carpet") && staticIds.contains(id))) {
 			return null;
 		}
 		for (Rule r : dynamicRules) {
-			if (r.id.equals(id)) {
+			if (r.manager.equals(manager) && r.id.equals(id)) {
 				return null;
 			}
 		}
 		Rule r = new Rule();
 		r.id = id;
-		r.mod = "ext";
+		r.manager = manager;
+		r.mod = manager.equals("carpet") ? "ext" : manager;
 		r.cat = EXT_CAT;
 		r.name = id;
 		r.desc = "服务器端自动识别的 Carpet 扩展规则（暂无说明，可正常查询、设置和锁定）";
 		r.type = "string";
 		r.defaultVal = "";
 		dynamicRules.add(r);
-		if (serverRuleIds != null) {
+		if (manager.equals("carpet") && serverRuleIds != null) {
 			serverRuleIds.add(id);
 		}
 		version++;
@@ -193,11 +204,11 @@ public final class CarpetRuleStore {
 	}
 
 	/** 把补全得到的可选取值写入动态规则（含 true/false 时按布尔规则处理） */
-	public static void updateDynamicOptions(String id, List<String> options) {
+	public static void updateDynamicOptions(String manager, String id, List<String> options) {
 		ensureLoaded();
 		Rule target = null;
 		for (Rule r : dynamicRules) {
-			if (r.id.equals(id)) {
+			if (r.manager.equals(manager) && r.id.equals(id)) {
 				target = r;
 				break;
 			}
@@ -242,7 +253,7 @@ public final class CarpetRuleStore {
 		ensureLoaded();
 		List<Rule> out = new ArrayList<>(rules.size() + dynamicRules.size());
 		for (Rule r : rules) {
-			if (serverRuleIds == null || serverRuleIds.contains(r.id)) {
+			if (!r.manager.equals("carpet") || serverRuleIds == null || serverRuleIds.contains(r.id)) {
 				out.add(r);
 			}
 		}

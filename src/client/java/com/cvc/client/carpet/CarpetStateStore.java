@@ -101,6 +101,11 @@ public final class CarpetStateStore {
 		return contextStates().computeIfAbsent(id, k -> new State());
 	}
 
+	/** 为独立 Carpet 设置管理器使用独立状态键，同时兼容现有 /carpet 状态缓存。 */
+	public static String stateKey(Rule rule) {
+		return rule.manager.equals("carpet") ? rule.id : rule.manager + ":" + rule.id;
+	}
+
 	/** 返回规则当前值（未同步过时回退到元数据默认值） */
 	public static String getValue(Rule rule) {
 		String key = FakePlayerStore.getContextKey();
@@ -108,7 +113,7 @@ public final class CarpetStateStore {
 			return rule.defaultVal == null ? "" : rule.defaultVal;
 		}
 		Map<String, State> map = contextStates();
-		State s = map.get(rule.id);
+		State s = map.get(stateKey(rule));
 		if (s != null && s.known && s.value != null && !s.value.isEmpty()) {
 			return s.value;
 		}
@@ -116,12 +121,12 @@ public final class CarpetStateStore {
 	}
 
 	public static boolean isKnown(Rule rule) {
-		State s = contextStates().get(rule.id);
+		State s = contextStates().get(stateKey(rule));
 		return s != null && s.known;
 	}
 
 	public static boolean isLocked(Rule rule) {
-		State s = contextStates().get(rule.id);
+		State s = contextStates().get(stateKey(rule));
 		return s != null && s.locked;
 	}
 
@@ -196,7 +201,7 @@ public final class CarpetStateStore {
 	}
 
 	private static String favKey(Rule rule) {
-		return rule.mod + ":" + rule.id;
+		return rule.manager.equals("carpet") ? rule.mod + ":" + rule.id : rule.manager + ":" + rule.id;
 	}
 
 	public static boolean isFavorite(Rule rule) {
@@ -224,7 +229,7 @@ public final class CarpetStateStore {
 		return out;
 	}
 
-	/** 处理聊天消息：解析 /carpet <rule> 返回的 "... value (default/modified value)" 行 */
+	/** 处理聊天消息：解析规则查询返回的 "... value (default/modified value)" 行 */
 	public static void handleServerMessage(Component message) {
 		if (message == null || pendingQueryId == null) {
 			return;

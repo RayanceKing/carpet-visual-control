@@ -71,7 +71,7 @@ public class CarpetSettingsScreen extends Screen {
 	private Button lockBtn;
 	private Button favBtn;
 
-	private final ArrayDeque<String> queryQueue = new ArrayDeque<>();
+	private final ArrayDeque<Rule> queryQueue = new ArrayDeque<>();
 	private boolean queryInFlight = false;
 	private long querySentAt = 0L;
 	private long nextQueryAt = 0L;
@@ -288,8 +288,8 @@ public class CarpetSettingsScreen extends Screen {
 							valueBox.setValue(value);
 						}
 						String cmd = CarpetStateStore.isLocked(target)
-								? "/carpet setDefault " + target.id + " " + value
-								: "/carpet " + target.id + " " + value;
+								? "/" + target.manager + " setDefault " + target.id + " " + value
+								: "/" + target.manager + " " + target.id + " " + value;
 						askConfirm("确认修改 Carpet 设置？", cmd, () -> sendSet(target, value));
 					});
 			addRenderableWidget(btn);
@@ -309,8 +309,8 @@ public class CarpetSettingsScreen extends Screen {
 		}
 		Rule rule = selectedRule;
 		String cmd = CarpetStateStore.isLocked(rule)
-				? "/carpet setDefault " + rule.id + " " + value
-				: "/carpet " + rule.id + " " + value;
+				? "/" + rule.manager + " setDefault " + rule.id + " " + value
+				: "/" + rule.manager + " " + rule.id + " " + value;
 		askConfirm("确认修改 Carpet 设置？", cmd, () -> sendSet(rule, value));
 	}
 
@@ -335,14 +335,15 @@ public class CarpetSettingsScreen extends Screen {
 	}
 
 	private void sendSet(Rule rule, String value) {
+		String stateKey = CarpetStateStore.stateKey(rule);
 		if (CarpetStateStore.isLocked(rule)) {
-			FakePlayerStore.sendCommand("carpet setDefault " + rule.id + " " + value);
-			CarpetStateStore.onSetDefault(rule.id, value);
-			message = "已发送(永久): /carpet setDefault " + rule.id + " " + value;
+			FakePlayerStore.sendCommand(rule.manager + " setDefault " + rule.id + " " + value);
+			CarpetStateStore.onSetDefault(stateKey, value);
+			message = "已发送(永久): /" + rule.manager + " setDefault " + rule.id + " " + value;
 		} else {
-			FakePlayerStore.sendCommand("carpet " + rule.id + " " + value);
-			CarpetStateStore.onSetValue(rule.id, value);
-			message = "已发送: /carpet " + rule.id + " " + value;
+			FakePlayerStore.sendCommand(rule.manager + " " + rule.id + " " + value);
+			CarpetStateStore.onSetValue(stateKey, value);
+			message = "已发送: /" + rule.manager + " " + rule.id + " " + value;
 		}
 	}
 
@@ -351,8 +352,8 @@ public class CarpetSettingsScreen extends Screen {
 			message = "请先选择一条规则";
 			return;
 		}
-		FakePlayerStore.sendCommand("carpet " + selectedRule.id);
-		CarpetStateStore.beginQuery(selectedRule.id);
+		FakePlayerStore.sendCommand(selectedRule.manager + " " + selectedRule.id);
+		CarpetStateStore.beginQuery(CarpetStateStore.stateKey(selectedRule));
 		message = "已发送查询，回复后自动更新状态";
 	}
 
@@ -362,8 +363,8 @@ public class CarpetSettingsScreen extends Screen {
 		List<Rule> source = currentList.isEmpty() && query.isEmpty() && "ALL".equals(selectedCat)
 				? CarpetRuleStore.all() : currentList;
 		for (Rule r : source) {
-			if (seen.add(r.id)) {
-				queryQueue.add(r.id);
+			if (seen.add(CarpetStateStore.stateKey(r))) {
+				queryQueue.add(r);
 			}
 		}
 		queryTotal = queryQueue.size();
@@ -385,7 +386,7 @@ public class CarpetSettingsScreen extends Screen {
 			ruleVersion = CarpetRuleStore.getVersion();
 			rebuildCategories();
 			refreshRules();
-			if (selectedRule != null && !CarpetRuleStore.hasId(selectedRule.id)) {
+			if (selectedRule != null && !CarpetRuleStore.hasRule(selectedRule)) {
 				selectedRule = null;
 			}
 			rebuildDynamic();
@@ -413,9 +414,9 @@ public class CarpetSettingsScreen extends Screen {
 			}
 		}
 		if (!queryQueue.isEmpty() && now >= nextQueryAt) {
-			String id = queryQueue.removeFirst();
-			FakePlayerStore.sendCommand("carpet " + id);
-			CarpetStateStore.beginQuery(id);
+			Rule rule = queryQueue.removeFirst();
+			FakePlayerStore.sendCommand(rule.manager + " " + rule.id);
+			CarpetStateStore.beginQuery(CarpetStateStore.stateKey(rule));
 			queryInFlight = true;
 			querySentAt = now;
 			queryDone++;
@@ -430,9 +431,9 @@ public class CarpetSettingsScreen extends Screen {
 		}
 		Rule rule = selectedRule;
 		if (CarpetStateStore.isLocked(rule)) {
-			askConfirm("确认取消永久锁定？", "/carpet removeDefault " + rule.id, () -> {
-				FakePlayerStore.sendCommand("carpet removeDefault " + rule.id);
-				CarpetStateStore.onRemoveDefault(rule.id);
+			askConfirm("确认取消永久锁定？", "/" + rule.manager + " removeDefault " + rule.id, () -> {
+				FakePlayerStore.sendCommand(rule.manager + " removeDefault " + rule.id);
+				CarpetStateStore.onRemoveDefault(CarpetStateStore.stateKey(rule));
 				message = "已取消永久锁定；重启后恢复默认值";
 				updateLockButton();
 			});
@@ -447,13 +448,13 @@ public class CarpetSettingsScreen extends Screen {
 			return;
 		}
 		String finalValue = value;
-		askConfirm("确认永久锁定该规则？", "/carpet setDefault " + rule.id + " " + finalValue, () -> {
-			FakePlayerStore.sendCommand("carpet setDefault " + rule.id + " " + finalValue);
-			CarpetStateStore.onSetDefault(rule.id, finalValue);
+		askConfirm("确认永久锁定该规则？", "/" + rule.manager + " setDefault " + rule.id + " " + finalValue, () -> {
+			FakePlayerStore.sendCommand(rule.manager + " setDefault " + rule.id + " " + finalValue);
+			CarpetStateStore.onSetDefault(CarpetStateStore.stateKey(rule), finalValue);
 			if (valueBox != null) {
 				valueBox.setValue(finalValue);
 			}
-			message = "已永久锁定: /carpet setDefault " + rule.id + " " + finalValue;
+			message = "已永久锁定: /" + rule.manager + " setDefault " + rule.id + " " + finalValue;
 			updateLockButton();
 		});
 	}
