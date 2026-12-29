@@ -1,0 +1,113 @@
+name: Build and release
+
+on:
+  workflow_dispatch:
+    inputs:
+      minecraft_version:
+        description: Minecraft version to build
+        required: true
+        type: choice
+        options:
+          - '26.1'
+          - '26.1.1'
+          - '26.1.2'
+          - '26.2'
+          - '26.3'
+          - '26.4'
+          - '26.4.1'
+        default: '26.4.1'
+  push:
+    branches:
+      - 26.x
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  resolve_targets:
+    runs-on: ubuntu-latest
+    outputs:
+      versions: ${{ steps.set_versions.outputs.versions }}
+    steps:
+      - id: set_versions
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REQUESTED_VERSION: ${{ inputs.minecraft_version }}
+        run: |
+          if [[ "$EVENT_NAME" == "push" && "$REF_TYPE" == "tag" ]]; then
+            versions='["26.1","26.1.1","26.1.2","26.2","26.3","26.4","26.4.1"]'
+          elif [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            versions="$(jq -cn --arg version "$REQUESTED_VERSION" '[$version]')"
+          else
+            versions='["26.4.1"]'
+          fi
+          echo "versions=$versions" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: resolve_targets
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        minecraft_version: ${{ fromJSON(needs.resolve_targets.outputs.versions) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Build mod
+        env:
+          MINECRAFT_VERSION: ${{ matrix.minecraft_version }}
+        run: |
+          ./gradlew build "-Pminecraft_version=$MINECRAFT_VERSION" --console=plain
+          cd build/libs
+          jar="carpet-visual-control-0.1.0+mc${MINECRAFT_VERSION}.jar"
+          test -f "$jar"
+          sha256sum "$jar" > "$jar.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cvc-${{ matrix.minecraft_version }}
+          path: |
+            build/libs/carpet-visual-control-0.1.0+mc${{ matrix.minecraft_version }}.jar
+            build/libs/carpet-visual-control-0.1.0+mc${{ matrix.minecraft_version }}.jar.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cvc-*
+          path: release-assets
+          merge-multiple: true
+      - name: Generate aggregate checksum
+        run: |
+          cd release-assets
+          sha256sum *.jar > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Create or update the release for this tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" release-assets/* --clobber
+          else
+            gh release create "$TAG_NAME" release-assets/* \
+              --title "$TAG_NAME" \
+              --generate-notes
+          fi

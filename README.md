@@ -39,6 +39,12 @@ foreach ($v in @("26.1","26.1.1","26.1.2","26.2","26.3","26.4","26.4.1")) {
 
 只编译检查（更快）：`.\gradlew.bat compileClientJava "-Pminecraft_version=26.2" --console=plain`
 
+## GitHub Actions
+
+- 分支 push 自动构建默认目标 `26.4.1`，并将 jar 与 SHA-256 sidecar 保存为 Actions artifact。
+- 手动运行 `Build and release` 可选择任意受支持的 Minecraft 版本。
+- 推送 `v*` tag 时构建全部 7 个目标版本；若该 tag 尚无 Release 则创建，否则替换该 tag Release 中同名产物。Release 附带各 jar 的 `.sha256` 和汇总 `SHA256SUMS.txt`。
+
 ## 多版本兼容实现
 
 26.x 官方 jar 不再混淆，使用 Loom 的新插件 `net.fabricmc.fabric-loom`，无需 mappings；`build.gradle` 按 `minecraft_version` 选择对应的 Fabric API 和 Masa 制品版本。
