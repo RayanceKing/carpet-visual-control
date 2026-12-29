@@ -60,7 +60,6 @@ jobs:
           INPUT_TAG: ${{ inputs.release_tag }}
         run: |
           ALL='["26.1","26.1.1","26.1.2","26.2","26.3","26.4","26.4.1"]'
-          LATEST='["26.4.1"]'
           if [[ "$EVENT_NAME" == "push" && "$REF_TYPE" == "tag" ]]; then
             # tag 新建或更新：构建全部版本并发布
             trigger=tag
@@ -68,8 +67,9 @@ jobs:
             publish=true
             fallback_tag="$REF_NAME"
           elif [[ "$EVENT_NAME" == "push" ]]; then
+            # 分支 push：构建全部版本做校验，不发布
             trigger=push
-            versions="$LATEST"
+            versions="$ALL"
             publish=false
             fallback_tag=""
           else
@@ -104,11 +104,17 @@ jobs:
   build:
     needs: resolve
     runs-on: ubuntu-latest
+    # 本仓库为 SHA-256 对象格式，runner 默认 git init 为 sha1，会导致
+    # "fatal: mismatched algorithms: client sha1; server sha256"。
+    env:
+      GIT_DEFAULT_HASH: sha256
     strategy:
       fail-fast: false
       matrix:
         minecraft_version: ${{ fromJSON(needs.resolve.outputs.versions) }}
     steps:
+      - name: Configure Git for SHA-256 repository
+        run: git config --global init.defaultObjectFormat sha256
       # 显式指定 ref 而不用 github.sha：force push 或更新 tag 后旧 SHA 可能已不可达，
       # checkout 按 SHA 拉取会报 "fatal: couldn't find remote ref <sha>"。
       - uses: actions/checkout@v4
