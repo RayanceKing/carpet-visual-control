@@ -253,16 +253,19 @@ dependencies {
 	}
 }
 
-processResources {
+tasks.named("processResources") {
 	def ver = project.version
 	def range = mcRange
-	def mixinCompatibility = "JAVA_${javaVersion}"
 	inputs.property "version", ver
 	inputs.property "mc_range", range
-	inputs.property "mixin_compatibility", mixinCompatibility
 	filesMatching("fabric.mod.json") {
 		expand "version": ver, "mc_range": range, "java_min": javaVersion
 	}
+}
+
+tasks.named("processClientResources") {
+	def mixinCompatibility = "JAVA_${javaVersion}"
+	inputs.property "mixin_compatibility", mixinCompatibility
 	filesMatching("*.mixins.json") {
 		expand "mixin_compatibility": mixinCompatibility
 	}
