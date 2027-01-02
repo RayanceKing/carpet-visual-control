@@ -14,7 +14,7 @@ import com.cvc.client.task.TaskStore;
  * - 任务开启「二次确认」后，从任务页 / 首页按钮 / 快捷键启动时先弹此页
  * - 「确认」开始执行，「取消」或 Esc 返回来源界面（来源为空时直接回到游戏）
  */
-public class TaskConfirmScreen extends Screen {
+public class TaskConfirmScreen extends ScaledScreen {
 	private static final int MODAL_W = 300;
 	private static final int MODAL_H = 84;
 	private static final int COLOR_WHITE = 0xFFFFFFFF;
@@ -60,11 +60,13 @@ public class TaskConfirmScreen extends Screen {
 
 	@Override
 	//#if MC264
-	public void extractRenderState(GuiGraphicsExtractor graphics) {
-		int mouseX = graphics.mouseX();
-		int mouseY = graphics.mouseY();
+	protected void renderContent(GuiGraphicsExtractor graphics) {
+		int mouseX = designMouseX(graphics.mouseX());
+		int mouseY = designMouseY(graphics.mouseY());
 	//#else
-	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+	protected void renderContent(GuiGraphicsExtractor graphics, int rawMouseX, int rawMouseY, float partialTick) {
+		int mouseX = designMouseX(rawMouseX);
+		int mouseY = designMouseY(rawMouseY);
 	//#endif
 		// 与其他二级页面一致：半透明全屏背景，不画面板边框
 		graphics.fill(0, 0, this.width, this.height, COLOR_SCREEN_BG);
@@ -120,8 +122,8 @@ public class TaskConfirmScreen extends Screen {
 
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-		double mx = event.x();
-		double my = event.y();
+		double mx = virtualX(event.x());
+		double my = virtualY(event.y());
 		int by = modalButtonY();
 		if (my >= by && my <= by + 18) {
 			if (mx >= modalConfirmX() && mx <= modalConfirmX() + 72) {

@@ -27,7 +27,7 @@ import com.cvc.client.task.TaskStore.Task;
  * - 右侧从上到下分四个区域：任务设置（名称/间隔、关联假人/快捷键）、指令（含「等待」词条）、
  *   快速填充模板、步骤列表；面板右下角为步骤操作按钮与「加首页 / 移首页」按钮
  */
-public class TaskScreen extends Screen {
+public class TaskScreen extends ScaledScreen {
 	private static final int PANEL_W = 460;
 	private static final int PANEL_H = 256;
 	private static final int LEFT_W = 150;
@@ -501,11 +501,13 @@ public class TaskScreen extends Screen {
 
 	@Override
 	//#if MC264
-	public void extractRenderState(GuiGraphicsExtractor graphics) {
-		int mouseX = graphics.mouseX();
-		int mouseY = graphics.mouseY();
+	protected void renderContent(GuiGraphicsExtractor graphics) {
+		int mouseX = designMouseX(graphics.mouseX());
+		int mouseY = designMouseY(graphics.mouseY());
 	//#else
-	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+	protected void renderContent(GuiGraphicsExtractor graphics, int rawMouseX, int rawMouseY, float partialTick) {
+		int mouseX = designMouseX(rawMouseX);
+		int mouseY = designMouseY(rawMouseY);
 	//#endif
 		// 与 MaLiLib 界面一致：半透明全屏背景，不单独画面板边框
 		graphics.fill(0, 0, this.width, this.height, COLOR_SCREEN_BG);
@@ -554,9 +556,9 @@ public class TaskScreen extends Screen {
 		}
 
 		//#if MC264
-		super.extractRenderState(graphics);
+		superRender(graphics);
 		//#else
-		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+		superRender(graphics, rawMouseX, rawMouseY, partialTick);
 		//#endif
 		if (t == null) {
 			// 没有选中任务时盖住右侧编辑区
@@ -640,7 +642,7 @@ public class TaskScreen extends Screen {
 			keyBtn.setMessage(Component.literal(keyLabel(selected())));
 			return true;
 		}
-		if (commandSuggestions != null && commandSuggestions.mouseClicked(event)) {
+		if (commandSuggestions != null && commandSuggestions.mouseClicked(scaleEvent(event))) {
 			return true;
 		}
 		return super.mouseClicked(event, doubleClick);
@@ -648,6 +650,8 @@ public class TaskScreen extends Screen {
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+		mouseX = virtualX(mouseX);
+		mouseY = virtualY(mouseY);
 		if (commandSuggestions != null && commandSuggestions.mouseScrolled(Math.max(-1.0, Math.min(1.0, scrollY)))) {
 			return true;
 		}

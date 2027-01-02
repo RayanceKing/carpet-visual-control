@@ -146,7 +146,8 @@ public class CvcScreen extends GuiBase {
 		}
 
 		// 调整 UI 按钮固定在右上角，不参与拖动；编辑时左上角显示 取消 / 恢复默认
-		adjustButton = addButton(new ButtonGeneric(this.width - 74, 8, 66, 18, "调整UI"),
+		adjustButton = addButton(new ButtonGeneric(Math.max(2, this.width - 74), 8,
+				Math.min(66, Math.max(40, this.width - 4)), 18, "调整UI"),
 				(button, mouseButton) -> {
 					toggleEditMode();
 //#if MC264
@@ -453,9 +454,10 @@ public class CvcScreen extends GuiBase {
 				ctx.fill(0, y, this.width, y + 1, y % 50 == 0 ? 0x33FFFFFF : 0x18FFFFFF);
 			}
 		}
-		ctx.drawCenteredString(this.font, Component.literal(this.getTitleString()), this.width / 2, 8, 0xFFFFFFFF);
+		ctx.drawCenteredString(this.font, Component.literal(fitLabel(this.getTitleString(), this.width - 4)),
+				this.width / 2, 8, 0xFFFFFFFF);
 		if (!hint.isEmpty()) {
-			ctx.drawCenteredString(this.font, Component.literal(hint), this.width / 2, 21,
+			ctx.drawCenteredString(this.font, Component.literal(fitLabel(hint, this.width - 4)), this.width / 2, 21,
 					editMode ? 0xFFFFE08A : 0xFF9A9A9A);
 		}
 
@@ -469,13 +471,13 @@ public class CvcScreen extends GuiBase {
 			startY = 34;
 		}
 		ctx.drawCenteredString(this.font, Component.literal("相关模组版本"), this.width / 2, startY, 0xFFC0C0C0);
-		int colW = 116;
-		int x0 = this.width / 2 - colW;
+		int colW = Math.min(116, Math.max(40, this.width / 2 - 6));
+		int x0 = Math.max(2, this.width / 2 - colW);
 		int x1 = this.width / 2 + 4;
 		for (int i = 0; i < versionLines.size(); i++) {
 			String[] line = versionLines.get(i);
 			boolean installed = !"未安装".equals(line[1]);
-			String text = line[0] + ": " + line[1];
+			String text = fitLabel(line[0] + ": " + line[1], colW - 4);
 			int lx = (i % 2 == 0) ? x0 : x1;
 			int ly = startY + 14 + (i / 2) * 11;
 			ctx.drawString(this.font, text, lx, ly, installed ? 0xFFE0E0E0 : 0xFF9A9A9A, false);

@@ -23,6 +23,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.cvc.client.carpet.CarpetDiscovery;
+import com.cvc.client.carpet.CarpetGlobalLockStore;
 import com.cvc.client.carpet.CarpetStateStore;
 import com.cvc.client.command.CommandLibrary;
 import com.cvc.client.control.BotViewState;
@@ -117,10 +118,11 @@ public class CvcClient implements ClientModInitializer {
 			CommandLibrary.tick(client);
 			// 自动识别服务器上其他 Carpet 衍生模组的扩展规则
 			CarpetDiscovery.tick(client);
-			// 自动识别服务器假人前缀 / 在线假人
+			// 自动识别服务器假人前缀 / 在线假人；切换存档时同步全局锁定规则
 			if (client.player != null) {
 				FakePlayerStore.tickAutoDetect();
 				FakePlayerStore.tickSafeAfk();
+				CarpetGlobalLockStore.tick();
 			}
 			// 检测打开假人背包是否真的弹出界面
 			FakePlayerStore.tickBackpackCheck();

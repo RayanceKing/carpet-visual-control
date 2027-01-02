@@ -14,7 +14,7 @@ import com.cvc.client.fakeplayer.FakePlayerStore;
 /**
  * 「坐标上线」次级页面：输入 X/Y/Z 后发送 /player <名> spawn at <x> <y> <z>。
  */
-public class SpawnAtScreen extends Screen {
+public class SpawnAtScreen extends ScaledScreen {
 	private static final int PANEL_W = 250;
 	private static final int PANEL_H = 120;
 
@@ -117,11 +117,13 @@ public class SpawnAtScreen extends Screen {
 
 	@Override
 	//#if MC264
-	public void extractRenderState(GuiGraphicsExtractor graphics) {
-		int mouseX = graphics.mouseX();
-		int mouseY = graphics.mouseY();
+	protected void renderContent(GuiGraphicsExtractor graphics) {
+		int mouseX = designMouseX(graphics.mouseX());
+		int mouseY = designMouseY(graphics.mouseY());
 	//#else
-	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+	protected void renderContent(GuiGraphicsExtractor graphics, int rawMouseX, int rawMouseY, float partialTick) {
+		int mouseX = designMouseX(rawMouseX);
+		int mouseY = designMouseY(rawMouseY);
 	//#endif
 		// 1.21.11 原版会自动渲染背景（含模糊），这里不能再调用 renderBackground
 		// 与 MaLiLib 界面一致：半透明全屏背景，不单独画面板边框
@@ -138,9 +140,9 @@ public class SpawnAtScreen extends Screen {
 		graphics.text(this.font, "可用负数和小数", ox + 130, oy + PANEL_H - 17, COLOR_GRAY, false);
 
 		//#if MC264
-		super.extractRenderState(graphics);
+		superRender(graphics);
 		//#else
-		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+		superRender(graphics, rawMouseX, rawMouseY, partialTick);
 		//#endif
 	}
 

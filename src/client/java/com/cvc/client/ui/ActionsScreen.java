@@ -15,7 +15,7 @@ import com.cvc.client.fakeplayer.FakePlayerStore;
 /**
  * 「更多操作」次级页面：潜行/冲刺/跳跃/视角/转向/移动/载具/物品/快捷栏 等 carpet /player 子指令。
  */
-public class ActionsScreen extends Screen {
+public class ActionsScreen extends ScaledScreen {
 	private static final int PANEL_W = 460;
 	private static final int PANEL_H = 256;
 
@@ -118,11 +118,13 @@ public class ActionsScreen extends Screen {
 
 	@Override
 	//#if MC264
-	public void extractRenderState(GuiGraphicsExtractor graphics) {
-		int mouseX = graphics.mouseX();
-		int mouseY = graphics.mouseY();
+	protected void renderContent(GuiGraphicsExtractor graphics) {
+		int mouseX = designMouseX(graphics.mouseX());
+		int mouseY = designMouseY(graphics.mouseY());
 	//#else
-	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+	protected void renderContent(GuiGraphicsExtractor graphics, int rawMouseX, int rawMouseY, float partialTick) {
+		int mouseX = designMouseX(rawMouseX);
+		int mouseY = designMouseY(rawMouseY);
 	//#endif
 		// 1.21.11 原版会自动渲染背景（含模糊），这里不能再调用 renderBackground
 		// 与 MaLiLib 界面一致：半透明全屏背景，不单独画面板边框
@@ -158,9 +160,9 @@ public class ActionsScreen extends Screen {
 		}
 
 		//#if MC264
-		super.extractRenderState(graphics);
+		superRender(graphics);
 		//#else
-		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+		superRender(graphics, rawMouseX, rawMouseY, partialTick);
 		//#endif
 	}
 

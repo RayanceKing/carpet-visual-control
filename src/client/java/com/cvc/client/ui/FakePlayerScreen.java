@@ -19,7 +19,7 @@ import com.cvc.client.fakeplayer.FakePlayerStore;
 /**
  * 假人控制页面：基于 Carpet 的 /player 指令，点击按钮直接发包生效。
  */
-public class FakePlayerScreen extends Screen {
+public class FakePlayerScreen extends ScaledScreen {
 	private static final int PANEL_W = 460;
 	private static final int PANEL_H = 256;
 	private static final int MAX_LIST_ENTRIES = 10;
@@ -220,6 +220,8 @@ public class FakePlayerScreen extends Screen {
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+		mouseX = virtualX(mouseX);
+		mouseY = virtualY(mouseY);
 		// 左侧假人列表：滚轮翻页
 		if (mouseX >= ox + 8 && mouseX <= ox + 132 && mouseY >= oy + 20 && mouseY <= oy + 222) {
 			changeListPage(scrollY < 0 ? 1 : -1);
@@ -501,11 +503,13 @@ public class FakePlayerScreen extends Screen {
 
 	@Override
 	//#if MC264
-	public void extractRenderState(GuiGraphicsExtractor graphics) {
-		int mouseX = graphics.mouseX();
-		int mouseY = graphics.mouseY();
+	protected void renderContent(GuiGraphicsExtractor graphics) {
+		int mouseX = designMouseX(graphics.mouseX());
+		int mouseY = designMouseY(graphics.mouseY());
 	//#else
-	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+	protected void renderContent(GuiGraphicsExtractor graphics, int rawMouseX, int rawMouseY, float partialTick) {
+		int mouseX = designMouseX(rawMouseX);
+		int mouseY = designMouseY(rawMouseY);
 	//#endif
 		// 1.21.11 原版会在调用 render 前自动渲染背景（含模糊），这里不能再调用 renderBackground
 		// 与 MaLiLib 界面一致：半透明全屏背景，不单独画面板边框
@@ -587,9 +591,9 @@ public class FakePlayerScreen extends Screen {
 		controlBtn.active = canOperate && online;
 
 		//#if MC264
-		super.extractRenderState(graphics);
+		superRender(graphics);
 		//#else
-		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+		superRender(graphics, rawMouseX, rawMouseY, partialTick);
 		//#endif
 		drawConfirmModal(graphics, mouseX, mouseY);
 	}
@@ -659,8 +663,8 @@ public class FakePlayerScreen extends Screen {
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
 		if (pendingDeleteName != null) {
-			double mx = event.x();
-			double my = event.y();
+			double mx = virtualX(event.x());
+			double my = virtualY(event.y());
 			int by = modalButtonY();
 			if (my >= by && my <= by + 18) {
 				if (mx >= modalConfirmX() && mx <= modalConfirmX() + 72) {
