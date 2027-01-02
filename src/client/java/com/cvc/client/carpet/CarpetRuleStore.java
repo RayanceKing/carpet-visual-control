@@ -164,6 +164,7 @@ public final class CarpetRuleStore {
 		CvcClient.LOGGER.info("[CVC] 按服务器规则列表过滤：服务器识别 {} 条，隐藏 {} 条内置规则",
 				overlap, hidden);
 		version++;
+		CarpetRuleCache.markDirty();
 	}
 
 	/** 动态识别出一条服务器上的扩展规则；已存在返回 null */
@@ -191,6 +192,7 @@ public final class CarpetRuleStore {
 			serverRuleIds.add(id);
 		}
 		version++;
+		CarpetRuleCache.markDirty();
 		return r;
 	}
 
@@ -220,6 +222,7 @@ public final class CarpetRuleStore {
 		}
 		if (changed) {
 			version++;
+			CarpetRuleCache.markDirty();
 		}
 	}
 
@@ -239,6 +242,7 @@ public final class CarpetRuleStore {
 			serverCategories.clear();
 			serverCategories.putAll(next);
 			version++;
+			CarpetRuleCache.markDirty();
 		}
 	}
 
@@ -261,6 +265,7 @@ public final class CarpetRuleStore {
 			Category item = new Category(categoryKey(manager, category), manager, category);
 			serverCategories.putIfAbsent(item.key(), item);
 			version++;
+			CarpetRuleCache.markDirty();
 		}
 	}
 
@@ -304,6 +309,7 @@ public final class CarpetRuleStore {
 		}
 		if (changed) {
 			version++;
+			CarpetRuleCache.markDirty();
 		}
 	}
 
@@ -350,6 +356,159 @@ public final class CarpetRuleStore {
 		target.type = newType;
 		target.options.clear();
 		target.options.addAll(cleaned);
+		version++;
+		CarpetRuleCache.markDirty();
+	}
+
+	/** 导出当前扫描识别出的规则元数据，供 CarpetRuleCache 持久化 */
+	static synchronized CarpetRuleCache.DiscoverySnapshot captureCacheSnapshot() {
+		ensureLoaded();
+		CarpetRuleCache.DiscoverySnapshot snapshot = new CarpetRuleCache.DiscoverySnapshot();
+		snapshot.hasRuleFilter = serverRuleIds != null;
+		if (serverRuleIds != null) {
+			snapshot.serverRuleIds = new ArrayList<>(serverRuleIds);
+		}
+		for (Rule r : dynamicRules) {
+			CarpetRuleCache.CachedRule cached = new CarpetRuleCache.CachedRule();
+			cached.manager = r.manager;
+			cached.id = r.id;
+			cached.mod = r.mod;
+			cached.name = r.name;
+			cached.desc = r.desc;
+			cached.type = r.type;
+			cached.defaultVal = r.defaultVal;
+			cached.options = new ArrayList<>(r.options);
+			cached.categories = new ArrayList<>(r.categories);
+			snapshot.dynamicRules.add(cached);
+		}
+		for (Category category : serverCategories.values()) {
+			CarpetRuleCache.CachedCategory cached = new CarpetRuleCache.CachedCategory();
+			cached.key = category.key();
+			cached.manager = category.manager();
+			cached.name = category.name();
+			snapshot.categories.add(cached);
+		}
+		snapshot.categoryLabels.putAll(serverCategoryLabels);
+		for (Rule r : rules) {
+			String key = ruleKey(r.manager, r.id);
+			String originalDesc = originalDescriptions.getOrDefault(key, r.desc);
+			String originalType = originalTypes.getOrDefault(key, r.type);
+			List<String> originalOptionList = originalOptions.getOrDefault(key, r.options);
+			boolean changed = !r.desc.equals(originalDesc) || !r.type.equals(originalType)
+					|| !r.options.equals(originalOptionList) || !r.categories.isEmpty();
+			if (changed) {
+				CarpetRuleCache.RuleOverride override = new CarpetRuleCache.RuleOverride();
+				override.key = key;
+				override.desc = r.desc;
+				override.type = r.type;
+				override.options = new ArrayList<>(r.options);
+				override.categories = new ArrayList<>(r.categories);
+				snapshot.ruleOverrides.add(override);
+			}
+		}
+		return snapshot;
+	}
+
+	/** 用缓存的扫描结果恢复规则元数据（先回到内置默认状态再覆盖） */
+	static synchronized void applyCacheSnapshot(CarpetRuleCache.DiscoverySnapshot snapshot) {
+		ensureLoaded();
+		if (snapshot == null) {
+			return;
+		}
+		dynamicRules.clear();
+		serverCategories.clear();
+		serverCategoryLabels.clear();
+		if (snapshot.categoryLabels != null) {
+			for (Map.Entry<String, String> entry : snapshot.categoryLabels.entrySet()) {
+				if (entry.getKey() != null && entry.getValue() != null) {
+					serverCategoryLabels.put(entry.getKey(), entry.getValue());
+				}
+			}
+		}
+		if (snapshot.categories != null) {
+			for (CarpetRuleCache.CachedCategory cached : snapshot.categories) {
+				if (cached == null || cached.key == null || cached.key.isBlank()) {
+					continue;
+				}
+				String manager = cached.manager == null || cached.manager.isBlank() ? "carpet" : cached.manager;
+				String name = cached.name == null ? "" : cached.name;
+				serverCategories.put(cached.key, new Category(cached.key, manager, name));
+			}
+		}
+		for (Rule rule : rules) {
+			String key = ruleKey(rule.manager, rule.id);
+			rule.categories = new ArrayList<>();
+			rule.desc = originalDescriptions.getOrDefault(key, rule.desc);
+			rule.type = originalTypes.getOrDefault(key, rule.type);
+			rule.options = new ArrayList<>(originalOptions.getOrDefault(key, Collections.emptyList()));
+		}
+		serverRuleIds = null;
+		if (snapshot.hasRuleFilter && snapshot.serverRuleIds != null && !snapshot.serverRuleIds.isEmpty()) {
+			Set<String> ids = new HashSet<>(snapshot.serverRuleIds);
+			int overlap = 0;
+			for (String id : ids) {
+				if (staticIds.contains(id)) {
+					overlap++;
+				}
+			}
+			// 与扫描完成时的判定保持一致，避免异常缓存导致内置规则被全部隐藏
+			if (overlap >= 10) {
+				serverRuleIds = ids;
+			}
+		}
+		if (snapshot.dynamicRules != null) {
+			for (CarpetRuleCache.CachedRule cached : snapshot.dynamicRules) {
+				if (cached == null || cached.manager == null || cached.manager.isBlank()
+						|| cached.id == null || cached.id.isBlank()) {
+					continue;
+				}
+				if (cached.manager.equals("carpet") && staticIds.contains(cached.id)) {
+					continue;
+				}
+				Rule rule = new Rule();
+				rule.manager = cached.manager;
+				rule.id = cached.id;
+				rule.mod = cached.mod == null || cached.mod.isBlank()
+						? (cached.manager.equals("carpet") ? "ext" : cached.manager) : cached.mod;
+				rule.name = cached.name == null || cached.name.isBlank() ? cached.id : cached.name;
+				rule.desc = cached.desc == null ? "" : cached.desc;
+				rule.type = cached.type == null || cached.type.isBlank() ? "string" : cached.type;
+				rule.defaultVal = cached.defaultVal == null ? "" : cached.defaultVal;
+				rule.options = cached.options == null ? new ArrayList<>() : new ArrayList<>(cached.options);
+				rule.categories = cached.categories == null ? new ArrayList<>() : new ArrayList<>(cached.categories);
+				dynamicRules.add(rule);
+				if (rule.manager.equals("carpet") && serverRuleIds != null) {
+					serverRuleIds.add(rule.id);
+				}
+			}
+		}
+		if (snapshot.ruleOverrides != null) {
+			Map<String, Rule> byKey = new HashMap<>();
+			for (Rule rule : rules) {
+				byKey.put(ruleKey(rule.manager, rule.id), rule);
+			}
+			for (CarpetRuleCache.RuleOverride override : snapshot.ruleOverrides) {
+				if (override == null || override.key == null) {
+					continue;
+				}
+				Rule rule = byKey.get(override.key);
+				if (rule == null) {
+					continue;
+				}
+				if (override.desc != null) {
+					rule.desc = override.desc;
+				}
+				if (override.type != null && !override.type.isBlank()) {
+					rule.type = override.type;
+				}
+				if (override.options != null) {
+					rule.options = new ArrayList<>(override.options);
+				}
+				if (override.categories != null) {
+					rule.categories = new ArrayList<>(override.categories);
+				}
+			}
+		}
 		version++;
 	}
 

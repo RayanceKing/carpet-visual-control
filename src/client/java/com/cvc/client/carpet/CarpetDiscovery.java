@@ -18,6 +18,7 @@ import net.minecraft.client.multiplayer.ClientPacketListener;
 
 import com.cvc.client.CvcClient;
 import com.cvc.client.command.CommandCompat;
+import com.cvc.client.fakeplayer.FakePlayerStore;
 
 /**
  * 自动识别服务器上的 Carpet 规则管理器和动态规则：
@@ -53,6 +54,10 @@ public final class CarpetDiscovery {
 	private static final ArrayDeque<RuleRef> optionQueue = new ArrayDeque<>();
 	private static RuleRef currentOption = null;
 	private static int optionRequested = 0;
+	/** 本次连接是否已尝试过从缓存恢复（每个连接只判断一次） */
+	private static boolean cacheChecked = false;
+	/** 本次扫描发现的管理器集合，扫描完成后作为缓存内容保存 */
+	private static final Set<String> scannedManagers = new LinkedHashSet<>();
 
 	private CarpetDiscovery() {
 	}
@@ -65,12 +70,23 @@ public final class CarpetDiscovery {
 		if (conn != lastConnection) {
 			reset(conn);
 		}
+		// 规则详情变更的延迟落盘
+		CarpetRuleCache.tick();
 		if (conn == null || client.player == null || stage == 3) {
 			return;
 		}
 		CommandDispatcher<?> dispatcher = CommandCompat.dispatcher(conn);
 		if (dispatcher == null || dispatcher.getRoot().getChildren().isEmpty()) {
 			return; // 指令树还没同步下来
+		}
+		if (!cacheChecked) {
+			cacheChecked = true;
+			// 该服务器的规则管理器没变时直接恢复上次的扫描结果，不再请求 Tab 补全
+			if (FakePlayerStore.getContextKey() != null
+					&& CarpetRuleCache.tryRestore(findManagers(dispatcher.getRoot().getChildren()))) {
+				stage = 3;
+				return;
+			}
 		}
 		long now = System.currentTimeMillis();
 		if (pending != null) {
@@ -136,6 +152,10 @@ public final class CarpetDiscovery {
 		optionQueue.clear();
 		currentOption = null;
 		optionRequested = 0;
+		cacheChecked = false;
+		scannedManagers.clear();
+		// 切换连接前先把尚未落盘的规则详情保存到旧连接的缓存，再清空动态数据
+		CarpetRuleCache.flushBeforeDisconnect();
 		CarpetRuleStore.clearDynamic();
 	}
 
@@ -147,9 +167,12 @@ public final class CarpetDiscovery {
 		currentCategoryManager = null;
 		optionQueue.clear();
 		currentOption = null;
+		// 扫描完成：把结果写入缓存，下次进入直接恢复
+		CarpetRuleCache.saveCurrent(scannedManagers);
 	}
 
-	private static void discoverManagers(Iterable<? extends CommandNode<?>> roots, long now) {
+	/** 从服务器指令树（本地数据，无需网络请求）找出所有 Carpet 规则管理器 */
+	private static Set<String> findManagers(Iterable<? extends CommandNode<?>> roots) {
 		Set<String> managers = new LinkedHashSet<>();
 		for (CommandNode<?> root : roots) {
 			String name = root.getName();
@@ -161,6 +184,13 @@ public final class CarpetDiscovery {
 				managers.add(name);
 			}
 		}
+		return managers;
+	}
+
+	private static void discoverManagers(Iterable<? extends CommandNode<?>> roots, long now) {
+		Set<String> managers = findManagers(roots);
+		scannedManagers.clear();
+		scannedManagers.addAll(managers);
 		managerQueue.addAll(managers);
 		categoryManagerQueue.addAll(managers);
 		if (managerQueue.isEmpty()) {
