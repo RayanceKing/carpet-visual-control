@@ -48,13 +48,14 @@ jobs:
           INPUT_VERSION: ${{ inputs.minecraft_version }}
         run: |
           # fabric_api 与 version.gradle 中的 fabricApiVersions 保持一致（去掉 +mc 后缀）
+          # masa_* 与 version.gradle 中的 masaDeps 保持一致，补齐运行期依赖的 MaLiLib / Tweakeroo
           ALL='[
-            {"minecraft_version":"1.21.11","java":"21","fabric_api":"0.141.6"},
-            {"minecraft_version":"26.1","java":"25","fabric_api":"0.145.1"},
-            {"minecraft_version":"26.1.1","java":"25","fabric_api":"0.145.4"},
-            {"minecraft_version":"26.1.2","java":"25","fabric_api":"0.155.5"},
-            {"minecraft_version":"26.2","java":"25","fabric_api":"0.161.2"},
-            {"minecraft_version":"26.3","java":"25","fabric_api":"0.170.0"}
+            {"minecraft_version":"1.21.11","java":"21","fabric_api":"0.141.6","masa_mc":"1.21.11","masa_mods":"malilib:0.27.21 tweakeroo:0.27.16 litematica:0.26.17 minihud:0.38.17 itemscroller:0.30.8"},
+            {"minecraft_version":"26.1","java":"25","fabric_api":"0.145.1","masa_mc":"26.1.2","masa_mods":"malilib:0.28.14 tweakeroo:0.28.12"},
+            {"minecraft_version":"26.1.1","java":"25","fabric_api":"0.145.4","masa_mc":"26.1.2","masa_mods":"malilib:0.28.14 tweakeroo:0.28.12"},
+            {"minecraft_version":"26.1.2","java":"25","fabric_api":"0.155.5","masa_mc":"26.1.2","masa_mods":"malilib:0.28.14 tweakeroo:0.28.12"},
+            {"minecraft_version":"26.2","java":"25","fabric_api":"0.161.2","masa_mc":"26.2","masa_mods":"malilib:0.29.8 tweakeroo:0.29.7"},
+            {"minecraft_version":"26.3","java":"25","fabric_api":"0.170.0","masa_mc":"26.3","masa_mods":"malilib:0.30.4 tweakeroo:0.30.3"}
           ]'
           if [[ -z "$INPUT_VERSION" || "$INPUT_VERSION" == "all" ]]; then
             matrix="$(jq -cn --argjson all "$ALL" '$all')"
@@ -102,12 +103,23 @@ jobs:
           # 偶发的 429 / 网络抖动重试一次
           ./gradlew ":${MINECRAFT_VERSION}:build" --console=plain \
             || ./gradlew ":${MINECRAFT_VERSION}:build" --console=plain
-      - name: Stage mod into run/mods
+      - name: Stage mods into run/mods
         env:
           MINECRAFT_VERSION: ${{ matrix.minecraft_version }}
+          MASA_MC: ${{ matrix.masa_mc }}
+          MASA_MODS: ${{ matrix.masa_mods }}
         run: |
+          set -euo pipefail
           mkdir -p run/mods
           cp "versions/${MINECRAFT_VERSION}/build/libs"/carpet-visual-control-*+mc"${MINECRAFT_VERSION}".jar run/mods/
+          # CvcScreen 继承 MaLiLib 的 GuiBase，FreeCamBotController 依赖 Tweakeroo，
+          # 测试环境需与 build.gradle 的编译期依赖保持一致
+          for entry in $MASA_MODS; do
+            mod="${entry%%:*}"
+            ver="${entry##*:}"
+            url="https://masa.dy.fi/maven/sakura-ryoko/fi/dy/masa/${mod}/${mod}-fabric-${MASA_MC}/${ver}/${mod}-fabric-${MASA_MC}-${ver}.jar"
+            curl -fsSL --retry 3 "$url" -o "run/mods/${mod}-fabric-${MASA_MC}-${ver}.jar"
+          done
           ls -l run/mods
       - name: Run MC client (MC-Runtime-Test)
         uses: headlesshq/mc-runtime-test@5.1.0
