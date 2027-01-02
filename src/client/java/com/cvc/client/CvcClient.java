@@ -27,6 +27,7 @@ import com.cvc.client.carpet.CarpetGlobalLockStore;
 import com.cvc.client.carpet.CarpetStateStore;
 import com.cvc.client.command.CommandLibrary;
 import com.cvc.client.control.BotViewState;
+import com.cvc.client.control.FgaPossessionController;
 import com.cvc.client.control.FreeCamBotController;
 import com.cvc.client.fakeplayer.FakePlayerStore;
 import com.cvc.client.music.AllMusicStore;
@@ -92,7 +93,10 @@ public class CvcClient implements ClientModInitializer {
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			while (openMenuKey.consumeClick()) {
 				if (client.player != null) {
-					if (hasTweakeroo && FreeCamBotController.isActive()) {
+					if (FgaPossessionController.isActive()) {
+						// FGA 夺舍控制中再按 K：结束夺舍，回到本体
+						FgaPossessionController.stop();
+					} else if (hasTweakeroo && FreeCamBotController.isActive()) {
 						// 控制假人视角中再按 K：退出控制，回到正常游戏画面
 						FreeCamBotController.stop();
 					} else if ("fake".equals(FakePlayerStore.getLastPage())) {
@@ -118,16 +122,19 @@ public class CvcClient implements ClientModInitializer {
 			CommandLibrary.tick(client);
 			// 自动识别服务器上其他 Carpet 衍生模组的扩展规则
 			CarpetDiscovery.tick(client);
-			// 自动识别服务器假人前缀 / 在线假人；切换存档时同步全局锁定规则
+			// 自动识别服务器假人前缀 / 在线假人
 			if (client.player != null) {
 				FakePlayerStore.tickAutoDetect();
 				FakePlayerStore.tickSafeAfk();
-				CarpetGlobalLockStore.tick();
 			}
+			// 跨存档同步全局锁定规则（同时负责离开世界时重置同步状态，需每 tick 调用）
+			CarpetGlobalLockStore.tick();
 			// 检测打开假人背包是否真的弹出界面
 			FakePlayerStore.tickBackpackCheck();
 			// 自动识别服务器点歌音源 + 推进 AllMusic 整页点歌流程
 			AllMusicStore.tick(client);
+			// FGA 夺舍状态清理与请求确认
+			FgaPossessionController.tick();
 			// 假人视角控制（未启用时立即返回）
 			if (hasTweakeroo) {
 				FreeCamBotController.tick();
@@ -139,11 +146,13 @@ public class CvcClient implements ClientModInitializer {
 			FakePlayerStore.handleServerMessage(message);
 			CarpetStateStore.handleServerMessage(message);
 			AllMusicStore.handleServerMessage(message);
+			FgaPossessionController.handleServerMessage(message);
 		});
 		ClientReceiveMessageEvents.CHAT.register((message, signedMessage, sender, params, receptionTimestamp) -> {
 			FakePlayerStore.handleServerMessage(message);
 			CarpetStateStore.handleServerMessage(message);
 			AllMusicStore.handleServerMessage(message);
+			FgaPossessionController.handleServerMessage(message);
 		});
 
 		// 在所有模组初始化完成后再挂一个 tick 监听，确保排在 Tweakeroo 的自由视角移动逻辑之后执行

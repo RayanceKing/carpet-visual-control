@@ -59,6 +59,11 @@ public class TaskConfirmScreen extends ScaledScreen {
 	}
 
 	@Override
+	protected void initScreen() {
+		// 页面全部为自绘弹窗，无需注册原生控件
+	}
+
+	@Override
 	//#if MC264
 	protected void renderContent(GuiGraphicsExtractor graphics) {
 		int mouseX = designMouseX(graphics.mouseX());

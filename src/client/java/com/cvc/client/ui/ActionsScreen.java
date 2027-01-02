@@ -39,7 +39,7 @@ public class ActionsScreen extends ScaledScreen {
 	}
 
 	@Override
-	protected void init() {
+	protected void initScreen() {
 		ox = (this.width - PANEL_W) / 2;
 		oy = (this.height - PANEL_H) / 2;
 		int bx = ox + 54;

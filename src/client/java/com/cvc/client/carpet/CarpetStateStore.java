@@ -119,8 +119,14 @@ public final class CarpetStateStore {
 		return rule.manager.equals("carpet") ? rule.id : rule.manager + ":" + rule.id;
 	}
 
-	/** 返回规则当前值（未同步过时回退到元数据默认值） */
+	/** 返回规则当前值（全局锁定直接读取客户端配置，其次当前存档缓存，最后回退元数据默认值） */
 	public static String getValue(Rule rule) {
+		// 全局锁定清单保存在 config/cvc/carpet_global_locks.json，作为唯一数据源：
+		// 任何存档打开界面都能直接读到锁定值，不必等待服务端回复或同步指令完成
+		String globalValue = CarpetGlobalLockStore.value(rule);
+		if (globalValue != null && !globalValue.isEmpty()) {
+			return globalValue;
+		}
 		String key = FakePlayerStore.getContextKey();
 		if (key == null) {
 			return rule.defaultVal == null ? "" : rule.defaultVal;
@@ -139,6 +145,9 @@ public final class CarpetStateStore {
 	}
 
 	public static boolean isLocked(Rule rule) {
+		if (CarpetGlobalLockStore.has(rule)) {
+			return true;
+		}
 		State s = contextStates().get(stateKey(rule));
 		return s != null && s.locked;
 	}
@@ -155,6 +164,20 @@ public final class CarpetStateStore {
 		s.value = value;
 		s.known = true;
 		s.locked = true;
+		save();
+	}
+
+	/** 批量写入已锁定状态，仅落盘一次（用于跨存档同步全局锁定时避免逐条写磁盘） */
+	public static synchronized void onSetDefaultBatch(Map<String, String> valuesById) {
+		if (valuesById == null || valuesById.isEmpty()) {
+			return;
+		}
+		for (Map.Entry<String, String> entry : valuesById.entrySet()) {
+			State s = getOrCreate(entry.getKey());
+			s.value = entry.getValue();
+			s.known = true;
+			s.locked = true;
+		}
 		save();
 	}
 
@@ -467,8 +490,10 @@ public final class CarpetStateStore {
 		} else {
 			display = value.isEmpty() ? "?" : value;
 		}
-		String suffix = isKnown(rule) ? " · 已同步" : " · 默认值";
-		if (isLocked(rule)) {
+		String suffix = isKnown(rule) || CarpetGlobalLockStore.has(rule) ? " · 已同步" : " · 默认值";
+		if (CarpetGlobalLockStore.has(rule)) {
+			suffix += " · 全局锁定(配置)";
+		} else if (isLocked(rule)) {
 			suffix += " · 已锁定";
 		}
 		return "状态: " + display + suffix;

@@ -111,7 +111,7 @@ public class CommandLibraryScreen extends ScaledScreen {
 	}
 
 	@Override
-	protected void init() {
+	protected void initScreen() {
 		FakePlayerStore.setLastPage("library");
 		ox = Math.max(2, (this.width - PANEL_W) / 2);
 		oy = Math.max(2, (this.height - PANEL_H) / 2);
@@ -819,23 +819,24 @@ public class CommandLibraryScreen extends ScaledScreen {
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-		mouseX = virtualX(mouseX);
-		mouseY = virtualY(mouseY);
+		double mx = virtualX(mouseX);
+		double my = virtualY(mouseY);
 		if (pendingRunCommand != null) {
 			return true;
 		}
 		int dir = scrollY < 0 ? 1 : -1;
 		// 左侧分组按钮区域：滚轮整页翻分组
-		if (mouseX >= bx && mouseX < lx && mouseY >= oy + 25 && mouseY < oy + 25 + GROUP_ROWS * 16) {
+		if (mx >= bx && mx < lx && my >= oy + 25 && my < oy + 25 + GROUP_ROWS * 16) {
 			changeGroupPage(dir);
 			return true;
 		}
 		// 中间列表：滚轮翻页
-		if (mouseX >= lx && mouseX < dx && mouseY >= oy + 36 && mouseY < oy + 216) {
+		if (mx >= lx && mx < dx && my >= oy + 36 && my < oy + 216) {
 			page += dir;
 			refreshEntries();
 			return true;
 		}
+		// 控件矩形已是真实坐标，交给父类时必须传回事件原始坐标
 		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
 	}
 
@@ -894,19 +895,20 @@ public class CommandLibraryScreen extends ScaledScreen {
 		@Override
 		//#if MC264
 		protected void extractWidgetRenderState(GuiGraphicsExtractor graphics) {
-			int mouseX = graphics.mouseX();
-			int mouseY = graphics.mouseY();
 		//#else
 		protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		//#endif
+			int w = widgetDesignWidth(this);
+			int h = widgetDesignHeight(this);
+			pushWidgetOrigin(graphics, this);
 			if (isSelected()) {
-				graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(),
-						isHovered() ? COLOR_SELECTED_HOVER : COLOR_SELECTED);
+				graphics.fill(0, 0, w, h, isHovered() ? COLOR_SELECTED_HOVER : COLOR_SELECTED);
 			} else if (isHovered()) {
-				graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), COLOR_HOVER);
+				graphics.fill(0, 0, w, h, COLOR_HOVER);
 			}
-			graphics.centeredText(CommandLibraryScreen.this.font, trimToWidth(getMessage().getString(), getWidth() - 6),
-					getX() + getWidth() / 2, getY() + (getHeight() - 8) / 2, isSelected() ? COLOR_WHITE : COLOR_HINT);
+			graphics.centeredText(CommandLibraryScreen.this.font, trimToWidth(getMessage().getString(), w - 6),
+					w / 2, (h - 8) / 2, isSelected() ? COLOR_WHITE : COLOR_HINT);
+			popWidgetOrigin(graphics);
 		}
 
 		@Override
@@ -938,33 +940,34 @@ public class CommandLibraryScreen extends ScaledScreen {
 		@Override
 		//#if MC264
 		protected void extractWidgetRenderState(GuiGraphicsExtractor graphics) {
-			int mouseX = graphics.mouseX();
-			int mouseY = graphics.mouseY();
 		//#else
 		protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		//#endif
 			boolean sel = selectedEntry == this.entry;
+			int w = widgetDesignWidth(this);
+			int h = widgetDesignHeight(this);
+			pushWidgetOrigin(graphics, this);
 			if (sel) {
-				graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(),
-						isHovered() ? COLOR_SELECTED_HOVER : COLOR_SELECTED);
+				graphics.fill(0, 0, w, h, isHovered() ? COLOR_SELECTED_HOVER : COLOR_SELECTED);
 			} else if (isHovered()) {
-				graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), COLOR_HOVER);
+				graphics.fill(0, 0, w, h, COLOR_HOVER);
 			}
-			int x = getX() + 3;
-			int y = getY() + (getHeight() - 8) / 2;
+			int x = 3;
+			int y = (h - 8) / 2;
 			graphics.text(CommandLibraryScreen.this.font, "/", x, y, COLOR_INDEX, false);
 			int px = CommandLibraryScreen.this.font.width("/");
-			int maxW = getWidth() - px - 8;
+			int maxW = w - px - 8;
 			if (selectedGroup.isEmpty()) {
 				String group = CommandLibraryScreen.this.trimToWidth(this.entry.group, 42);
 				int groupW = CommandLibraryScreen.this.font.width(group);
-				graphics.text(CommandLibraryScreen.this.font, group, getX() + getWidth() - groupW - 3, y,
+				graphics.text(CommandLibraryScreen.this.font, group, w - groupW - 3, y,
 						COLOR_GRAY, false);
 				maxW -= groupW + 4;
 			}
 			graphics.text(CommandLibraryScreen.this.font,
 					CommandLibraryScreen.this.trimToWidth(this.entry.text, Math.max(10, maxW)), x + px, y,
 					sel ? COLOR_WHITE : COLOR_HINT, false);
+			popWidgetOrigin(graphics);
 		}
 
 		@Override

@@ -31,7 +31,7 @@ public abstract class ScaledScreen extends Screen {
 	}
 
 	@Override
-	protected void init() {
+	protected final void init() {
 		// Screen.init(int, int) 已写入真实分辨率；此处的 width/height 先作为真实值使用
 		float scale = Math.min(this.width / (float) BASE_W, this.height / (float) BASE_H);
 		if (scale < 0.999F) {
@@ -42,7 +42,12 @@ public abstract class ScaledScreen extends Screen {
 			uiScale = 1.0F;
 		}
 		scaledWidgets.clear();
+		// 布局必须在缩放换算之后执行；用 final init 强制走模板方法，避免子类覆写 init 时漏掉缩放
+		initScreen();
 	}
+
+	/** 子类在此创建控件与布局；此时 width/height 已是设计坐标（不小于 480x270） */
+	protected abstract void initScreen();
 
 	@Override
 	protected <T extends GuiEventListener & Renderable & NarratableEntry> T addRenderableWidget(T widget) {
@@ -78,6 +83,38 @@ public abstract class ScaledScreen extends Screen {
 			return event;
 		}
 		return new MouseButtonEvent(virtualX(event.x()), virtualY(event.y()), event.buttonInfo());
+	}
+
+	// 以下辅助方法供自定义 AbstractWidget 使用：
+	// 控件注册时矩形已被换算为真实坐标（用于原生悬停/点击判定），自绘内容需要自己还原到设计坐标系，
+	// 否则文字不会随界面缩小，会溢出缩小的行高、按钮宽度。
+
+	/** 自定义控件绘制前调用：平移到控件真实位置并按 uiScale 缩放，之后在 (0,0)-(设计宽,设计高) 内绘制 */
+	protected final void pushWidgetOrigin(GuiGraphicsExtractor graphics, AbstractWidget widget) {
+		graphics.pose().pushMatrix();
+		graphics.pose().translate(widget.getX(), widget.getY());
+		graphics.pose().scale(uiScale, uiScale);
+	}
+
+	protected final void popWidgetOrigin(GuiGraphicsExtractor graphics) {
+		graphics.pose().popMatrix();
+	}
+
+	protected final int widgetDesignWidth(AbstractWidget widget) {
+		return Math.max(1, Math.round(widget.getWidth() / uiScale));
+	}
+
+	protected final int widgetDesignHeight(AbstractWidget widget) {
+		return Math.max(1, Math.round(widget.getHeight() / uiScale));
+	}
+
+	/** 真实鼠标坐标换算为相对控件左上角的设计坐标 */
+	protected final int widgetMouseX(int realMouseX, AbstractWidget widget) {
+		return (int) Math.round((realMouseX - widget.getX()) / uiScale);
+	}
+
+	protected final int widgetMouseY(int realMouseY, AbstractWidget widget) {
+		return (int) Math.round((realMouseY - widget.getY()) / uiScale);
 	}
 
 	private void pushScale(GuiGraphicsExtractor graphics) {

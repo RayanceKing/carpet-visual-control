@@ -23,6 +23,7 @@ import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.level.storage.LevelResource;
 
 import com.cvc.client.CvcClient;
 
@@ -80,9 +81,23 @@ public final class FakePlayerStore {
 		String raw = null;
 		try {
 			if (mc.hasSingleplayerServer() && mc.getSingleplayerServer() != null) {
-				Path dir = mc.getSingleplayerServer().getServerDirectory();
-				String worldName = dir != null && dir.getFileName() != null ? dir.getFileName().toString() : "world";
-				raw = "sp_" + worldName;
+				// 集成服务器的 getServerDirectory() 返回空路径，无法区分存档；
+				// 必须用 getWorldPath(ROOT) 取 saves/<存档名>，否则所有单人存档会共用一个标识，
+				// 导致跨存档同步锁定、按存档隔离状态等功能误判为同一存档。
+				String worldName = null;
+				try {
+					Path worldDir = mc.getSingleplayerServer().getWorldPath(LevelResource.ROOT);
+					// ROOT 的 id 是 "."，resolve 后带 "/." 后缀，必须先 normalize 才能取到存档目录名
+					if (worldDir != null) {
+						Path normalized = worldDir.normalize();
+						if (normalized.getFileName() != null) {
+							worldName = normalized.getFileName().toString();
+						}
+					}
+				} catch (RuntimeException e) {
+					CvcClient.LOGGER.warn("[CVC] 获取单人存档目录失败: {}", e.getMessage());
+				}
+				raw = "sp_" + (worldName == null || worldName.isEmpty() ? "world" : worldName);
 			} else if (mc.getCurrentServer() != null) {
 				raw = "mp_" + mc.getCurrentServer().ip;
 			}
@@ -137,6 +152,14 @@ public final class FakePlayerStore {
 				CvcClient.LOGGER.info("[CVC] 已迁移旧假人数据到当前服务器/存档: {}", activeFile.getFileName());
 			} catch (IOException e) {
 				CvcClient.LOGGER.warn("[CVC] 旧假人数据备份失败: {}", e.getMessage());
+			}
+		} else if (key.startsWith("sp_")) {
+			// 旧版单人存档标识为空的 getServerDirectory()（即共用 sp__* 文件）；
+			// 升级后首次进入某个单人存档时继承旧假人记录，避免列表丢失（旧文件保留）
+			Path legacySp = SCOPED_DIR.resolve("sp_" + "_" + Integer.toHexString("sp_".hashCode()) + ".json");
+			if (Files.exists(legacySp)) {
+				loadFrom(legacySp);
+				save();
 			}
 		}
 	}

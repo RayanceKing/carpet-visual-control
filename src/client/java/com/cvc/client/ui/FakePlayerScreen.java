@@ -8,12 +8,14 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
+import com.cvc.client.control.FgaPossessionController;
 import com.cvc.client.fakeplayer.FakePlayerStore;
 
 /**
@@ -54,6 +56,8 @@ public class FakePlayerScreen extends ScaledScreen {
 	private Button listNextBtn;
 
 	private String message = "";
+	/** 当前是否检测到 FGA 夺舍控制（指令树同步完成后可能变化，据此更新按钮） */
+	private boolean fgaAvailable = false;
 	/** 已显示过的安全挂机状态，避免 tick 重复覆盖消息 */
 	private String shownSafeAfkStatus = "";
 	private boolean waitingBackpack = false;
@@ -82,7 +86,7 @@ public class FakePlayerScreen extends ScaledScreen {
 	}
 
 	@Override
-	protected void init() {
+	protected void initScreen() {
 		ox = (this.width - PANEL_W) / 2;
 		oy = (this.height - PANEL_H) / 2;
 		int rx = ox + 150;
@@ -159,11 +163,17 @@ public class FakePlayerScreen extends ScaledScreen {
 		addRenderableWidget(Button.builder(Component.literal("设置"), b -> applySafeAfk())
 				.bounds(rx + 246, oy + 148, 56, 18).build());
 
-		// 右侧底部：更多操作 / 出窍控制；「返回」与其他二级页面同在面板左下角
+		// 右侧底部：更多操作 / 假人控制；安装 FGA 时自动切换为夺舍控制
 		addRenderableWidget(Button.builder(Component.literal("更多操作"), b -> openActionsPage())
 				.bounds(rx + 34, oy + 190, 60, 18).build());
-		controlBtn = addRenderableWidget(Button.builder(Component.literal("出窍控制"), b -> enterFreeCamControl())
+		fgaAvailable = FgaPossessionController.isAvailable();
+		controlBtn = addRenderableWidget(Button.builder(
+				Component.literal(fgaAvailable ? "夺舍控制" : "出窍控制"), b -> enterFreeCamControl())
 				.bounds(rx + 98, oy + 190, 72, 18).build());
+		if (fgaAvailable) {
+			controlBtn.setTooltip(Tooltip.create(
+					Component.literal("调用 Carpet FGA Addition 夺舍假人（需服务端开启 playerPossession）")));
+		}
 		addRenderableWidget(Button.builder(Component.literal("返回"), b -> this.onClose())
 				.bounds(ox + 8, oy + PANEL_H - 20, 44, 18).build());
 
@@ -220,19 +230,35 @@ public class FakePlayerScreen extends ScaledScreen {
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-		mouseX = virtualX(mouseX);
-		mouseY = virtualY(mouseY);
+		double mx = virtualX(mouseX);
+		double my = virtualY(mouseY);
 		// 左侧假人列表：滚轮翻页
-		if (mouseX >= ox + 8 && mouseX <= ox + 132 && mouseY >= oy + 20 && mouseY <= oy + 222) {
+		if (mx >= ox + 8 && mx <= ox + 132 && my >= oy + 20 && my <= oy + 222) {
 			changeListPage(scrollY < 0 ? 1 : -1);
 			return true;
 		}
+		// 控件矩形已是真实坐标，交给父类时必须传回事件原始坐标
 		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+	}
+
+	private void updateControlButton() {
+		if (controlBtn == null) {
+			return;
+		}
+		boolean available = FgaPossessionController.isAvailable();
+		if (available != fgaAvailable) {
+			fgaAvailable = available;
+			controlBtn.setMessage(Component.literal(available ? "夺舍控制" : "出窍控制"));
+			controlBtn.setTooltip(available
+					? Tooltip.create(Component.literal("调用 Carpet FGA Addition 夺舍假人（需服务端开启 playerPossession）"))
+					: null);
+		}
 	}
 
 	@Override
 	public void tick() {
 		super.tick();
+		updateControlButton();
 		// 同步自动识别出的前缀
 		if (prefixBox != null) {
 			String prefix = FakePlayerStore.getPrefix();
@@ -349,14 +375,20 @@ public class FakePlayerScreen extends ScaledScreen {
 		}
 	}
 
-	/** 点击「出窍控制」：进入 Tweakeroo 灵魂出窍同步假人视野并操控假人 */
+	/**
+	 * 点击假人控制按钮：
+	 * - 已安装 Carpet FGA Addition 时改用 FGA 夺舍（/fga possess），直接以原生输入操作假人
+	 * - 否则回退到 Tweakeroo 灵魂出窍 + /player 指令转译
+	 */
 	private void enterFreeCamControl() {
 		if (!requireName()) {
 			return;
 		}
 		String name = targetName();
 		FakePlayerStore.setLastSelected(name);
-		String error = com.cvc.client.control.FreeCamBotController.startControl(name);
+		String error = FgaPossessionController.isAvailable()
+				? FgaPossessionController.startControl(name)
+				: com.cvc.client.control.FreeCamBotController.startControl(name);
 		if (error != null) {
 			setMessage(error);
 			return;
@@ -735,39 +767,42 @@ public class FakePlayerScreen extends ScaledScreen {
 		protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		//#endif
 			boolean selected = this.name.equals(targetName());
+			int w = widgetDesignWidth(this);
+			int h = widgetDesignHeight(this);
+			int mx = widgetMouseX(mouseX, this);
+			int my = widgetMouseY(mouseY, this);
+			pushWidgetOrigin(graphics, this);
 			if (selected) {
-				graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(),
-						isHovered() ? COLOR_SELECTED_HOVER : COLOR_SELECTED);
+				graphics.fill(0, 0, w, h, isHovered() ? COLOR_SELECTED_HOVER : COLOR_SELECTED);
 			} else if (isHovered()) {
-				graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), COLOR_HOVER);
+				graphics.fill(0, 0, w, h, COLOR_HOVER);
 			}
 
 			// 在线白名，离线灰名；右侧留出收藏星标和删除按钮
 			boolean online = FakePlayerStore.isOnline(this.name);
 			boolean favorite = FakePlayerStore.isFavorite(this.name);
 			String shown = this.name;
-			int maxNameW = getWidth() - 30;
+			int maxNameW = w - 30;
 			while (shown.length() > 1 && FakePlayerScreen.this.font.width(shown) > maxNameW) {
 				shown = shown.substring(0, shown.length() - 1);
 			}
 			graphics.centeredText(FakePlayerScreen.this.font, shown,
-					getX() + (getWidth() - 28) / 2, getY() + (getHeight() - 8) / 2,
+					(w - 28) / 2, (h - 8) / 2,
 					online ? COLOR_WHITE : COLOR_GRAY);
 
 			// 收藏星标（点击切换）
-			int starX = getX() + getWidth() - 27;
-			boolean hoverStar = mouseX >= starX && mouseX <= starX + 12
-					&& mouseY >= getY() && mouseY <= getY() + getHeight();
+			int starX = w - 27;
+			boolean hoverStar = mx >= starX && mx <= starX + 12 && my >= 0 && my <= h;
 			graphics.text(FakePlayerScreen.this.font, favorite ? "★" : "☆", starX,
-					getY() + (getHeight() - 8) / 2,
+					(h - 8) / 2,
 					favorite ? (hoverStar ? 0xFFFFF2A0 : 0xFFFFD45A) : (hoverStar ? COLOR_WHITE : COLOR_GRAY),
 					false);
 
-			int delX = getX() + getWidth() - 13;
-			boolean hoverDel = mouseX >= delX && mouseX <= getX() + getWidth()
-					&& mouseY >= getY() && mouseY <= getY() + getHeight();
-			graphics.text(FakePlayerScreen.this.font, "×", delX, getY() + (getHeight() - 8) / 2,
+			int delX = w - 13;
+			boolean hoverDel = mx >= delX && mx <= w && my >= 0 && my <= h;
+			graphics.text(FakePlayerScreen.this.font, "×", delX, (h - 8) / 2,
 					hoverDel ? 0xFFFF6666 : COLOR_GRAY, false);
+			popWidgetOrigin(graphics);
 		}
 
 		@Override

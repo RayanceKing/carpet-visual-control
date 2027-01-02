@@ -91,7 +91,7 @@ public class CarpetSettingsScreen extends ScaledScreen {
 	}
 
 	@Override
-	protected void init() {
+	protected void initScreen() {
 		ox = (this.width - PANEL_W) / 2;
 		oy = (this.height - PANEL_H) / 2;
 		if (ox < 2) {
@@ -155,7 +155,7 @@ public class CarpetSettingsScreen extends ScaledScreen {
 				.bounds(dx + 118, oy + 214, 30, 18).build());
 		lockBtn = addRenderableWidget(Button.builder(Component.literal("锁定"), b -> toggleLock())
 				.bounds(dx + 150, oy + 214, 28, 18).build());
-		lockBtn.setTooltip(Tooltip.create(Component.literal("按住Shift点击实现存档规则同步锁定")));
+		lockBtn.setTooltip(Tooltip.create(Component.literal("按住Shift点击实现存档规则同步锁定（仅单人存档）")));
 		lockBtn.setTooltipDelay(Duration.ZERO);
 
 		refreshRules();
@@ -381,6 +381,10 @@ public class CarpetSettingsScreen extends ScaledScreen {
 		if (CarpetStateStore.isLocked(rule)) {
 			FakePlayerStore.sendCommand(rule.manager + " setDefault " + rule.id + " " + value);
 			CarpetStateStore.onSetDefault(stateKey, value);
+			if (CarpetGlobalLockStore.has(rule)) {
+				// 全局锁定以配置文件为准：修改锁定值时写回 config，其他存档读取到新值
+				CarpetGlobalLockStore.put(rule, value);
+			}
 			message = "已发送(永久): /" + rule.manager + " setDefault " + rule.id + " " + value;
 		} else {
 			FakePlayerStore.sendCommand(rule.manager + " " + rule.id + " " + value);
@@ -515,6 +519,10 @@ public class CarpetSettingsScreen extends ScaledScreen {
 			message = "请先选择一条规则";
 			return;
 		}
+		if (!CarpetGlobalLockStore.isAvailable()) {
+			message = "存档规则同步锁定仅在单人存档生效";
+			return;
+		}
 		Rule rule = selectedRule;
 		if (CarpetGlobalLockStore.has(rule)) {
 			askConfirm("确认取消全局锁定？", "/" + rule.manager + " removeDefault " + rule.id,
@@ -545,7 +553,7 @@ public class CarpetSettingsScreen extends ScaledScreen {
 					if (valueBox != null) {
 						valueBox.setValue(finalValue);
 					}
-					message = "已全局锁定: " + rule.id + " = " + finalValue + "（进入其他存档时自动同步）";
+					message = "已全局锁定: " + rule.id + " = " + finalValue + "（写入配置，所有存档读取生效）";
 					updateLockButton();
 				});
 	}
@@ -662,8 +670,7 @@ public class CarpetSettingsScreen extends ScaledScreen {
 			} else {
 				stateColor = COLOR_GRAY;
 			}
-			String statusText = CarpetStateStore.statusDetail(r)
-					+ (CarpetGlobalLockStore.has(r) ? " · 全局锁定" : "");
+			String statusText = CarpetStateStore.statusDetail(r);
 			graphics.text(this.font, trimToWidth(statusText, dw),
 					dx, oy + 95, stateColor, false);
 
@@ -739,8 +746,9 @@ public class CarpetSettingsScreen extends ScaledScreen {
 		double mx = virtualX(event.x());
 		double my = virtualY(event.y());
 		// Shift+点击「锁定」走全局锁定，普通点击维持当前存档锁定
+		// 原生控件矩形已按缩放比例换算为真实坐标，这里必须用事件原始坐标做悬停判定
 		if (confirmAction == null && event.hasShiftDown() && lockBtn != null && lockBtn.active
-				&& lockBtn.isMouseOver(mx, my)) {
+				&& lockBtn.isMouseOver(event.x(), event.y())) {
 			toggleGlobalLock();
 			return true;
 		}
@@ -763,13 +771,14 @@ public class CarpetSettingsScreen extends ScaledScreen {
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-		mouseX = virtualX(mouseX);
-		mouseY = virtualY(mouseY);
-		if (mouseX >= bx && mouseX < lx && mouseY >= oy + 25 && mouseY < oy + 169
+		double mx = virtualX(mouseX);
+		double my = virtualY(mouseY);
+		if (mx >= bx && mx < lx && my >= oy + 25 && my < oy + 169
 				&& CarpetRuleStore.categories().size() > CATEGORY_PAGE_SIZE) {
 			changeCategoryPage(scrollY < 0 ? 1 : -1);
 			return true;
 		}
+		// 控件矩形已是真实坐标，交给父类时必须传回事件原始坐标
 		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
 	}
 
@@ -828,20 +837,20 @@ public class CarpetSettingsScreen extends ScaledScreen {
 		@Override
 		//#if MC264
 		protected void extractWidgetRenderState(GuiGraphicsExtractor graphics) {
-			int mouseX = graphics.mouseX();
-			int mouseY = graphics.mouseY();
 		//#else
 		protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		//#endif
+			int w = widgetDesignWidth(this);
+			int h = widgetDesignHeight(this);
+			pushWidgetOrigin(graphics, this);
 			if (isSelected()) {
-				graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(),
-						isHovered() ? COLOR_SELECTED_HOVER : COLOR_SELECTED);
+				graphics.fill(0, 0, w, h, isHovered() ? COLOR_SELECTED_HOVER : COLOR_SELECTED);
 			} else if (isHovered()) {
-				graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), COLOR_HOVER);
+				graphics.fill(0, 0, w, h, COLOR_HOVER);
 			}
-			graphics.centeredText(CarpetSettingsScreen.this.font, this.label,
-					getX() + getWidth() / 2, getY() + (getHeight() - 8) / 2,
-					isSelected() ? COLOR_WHITE : COLOR_HINT);
+			graphics.centeredText(CarpetSettingsScreen.this.font, trimToWidth(this.label, w - 2),
+					w / 2, (h - 8) / 2, isSelected() ? COLOR_WHITE : COLOR_HINT);
+			popWidgetOrigin(graphics);
 		}
 
 		@Override
@@ -880,26 +889,27 @@ public class CarpetSettingsScreen extends ScaledScreen {
 		@Override
 		//#if MC264
 		protected void extractWidgetRenderState(GuiGraphicsExtractor graphics) {
-			int mouseX = graphics.mouseX();
-			int mouseY = graphics.mouseY();
 		//#else
 		protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		//#endif
 			boolean selected = selectedRule == this.rule;
+			int w = widgetDesignWidth(this);
+			int h = widgetDesignHeight(this);
+			pushWidgetOrigin(graphics, this);
 			if (selected) {
-				graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(),
-						isHovered() ? COLOR_SELECTED_HOVER : COLOR_SELECTED);
+				graphics.fill(0, 0, w, h, isHovered() ? COLOR_SELECTED_HOVER : COLOR_SELECTED);
 			} else if (isHovered()) {
-				graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), COLOR_HOVER);
+				graphics.fill(0, 0, w, h, COLOR_HOVER);
 			}
 			String status = CarpetSettingsScreen.this.trimToWidth(CarpetStateStore.statusText(this.rule), 42);
 			int statusW = CarpetSettingsScreen.this.font.width(status);
 			String name = CarpetSettingsScreen.this.trimToWidth(
 					this.rule.name.isEmpty() ? this.rule.id : this.rule.name,
-					getWidth() - statusW - 8);
-			graphics.text(CarpetSettingsScreen.this.font, name, getX() + 3, getY() + 4, COLOR_WHITE, false);
-			graphics.text(CarpetSettingsScreen.this.font, status, getX() + getWidth() - statusW - 3,
-					getY() + 4, CarpetStateStore.statusColor(this.rule), false);
+					w - statusW - 8);
+			graphics.text(CarpetSettingsScreen.this.font, name, 3, 4, COLOR_WHITE, false);
+			graphics.text(CarpetSettingsScreen.this.font, status, w - statusW - 3,
+					4, CarpetStateStore.statusColor(this.rule), false);
+			popWidgetOrigin(graphics);
 		}
 
 		@Override
