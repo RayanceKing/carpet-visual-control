@@ -52,9 +52,16 @@ public abstract class ScaledScreen extends Screen {
 	@Override
 	protected <T extends GuiEventListener & Renderable & NarratableEntry> T addRenderableWidget(T widget) {
 		if (uiScale < 0.999F && widget instanceof AbstractWidget w && scaledWidgets.add(w)) {
-			w.setRectangle(Math.round(w.getX() * uiScale), Math.round(w.getY() * uiScale),
-					Math.max(1, Math.round(w.getWidth() * uiScale)),
-					Math.max(1, Math.round(w.getHeight() * uiScale)));
+			// 注意：AbstractWidget#setRectangle 的参数顺序是 (width, height, x, y)，
+			// 之前按 (x, y, width, height) 传参导致控件尺寸被设成坐标、位置被设成尺寸，界面错乱；
+			// 这里改为显式调用 setSize / setX / setY，避免参数顺序歧义
+			int sx = Math.round(w.getX() * uiScale);
+			int sy = Math.round(w.getY() * uiScale);
+			int sw = Math.max(1, Math.round(w.getWidth() * uiScale));
+			int sh = Math.max(1, Math.round(w.getHeight() * uiScale));
+			w.setSize(sw, sh);
+			w.setX(sx);
+			w.setY(sy);
 		}
 		return super.addRenderableWidget(widget);
 	}
