@@ -10,6 +10,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
+import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -62,8 +63,6 @@ public class FakePlayerScreen extends ScaledScreen {
 	private String shownSafeAfkStatus = "";
 	private boolean waitingBackpack = false;
 	private int listPage = 0;
-	/** 待确认删除的假人名；不为 null 时显示二次确认弹窗 */
-	private String pendingDeleteName = null;
 
 	private final List<NameEntry> listEntries = new ArrayList<>();
 	private List<String> shownNames = List.of();
@@ -627,62 +626,27 @@ public class FakePlayerScreen extends ScaledScreen {
 		//#else
 		superRender(graphics, rawMouseX, rawMouseY, partialTick);
 		//#endif
-		drawConfirmModal(graphics, mouseX, mouseY);
 	}
 
-	private void drawConfirmModal(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
-		if (pendingDeleteName == null) {
+	/** 使用原版确认弹窗（ConfirmScreen + 原生按钮）二次确认删除列表假人 */
+	private void askDelete(String name) {
+		if (this.minecraft == null) {
 			return;
 		}
-		int mw = 236;
-		int mh = 76;
-		int mx = this.width / 2 - mw / 2;
-		int my = this.height / 2 - mh / 2;
-		graphics.fill(mx - 1, my - 1, mx + mw + 1, my + mh + 1, 0xFF666666);
-		graphics.fill(mx, my, mx + mw, my + mh, 0xEE101010);
-		graphics.centeredText(this.font, "确认从列表删除假人？", mx + mw / 2, my + 8, COLOR_WHITE);
-		String detail = "假人: " + pendingDeleteName + "（不会影响服务器上的假人）";
-		if (this.font.width(detail) > mw - 16) {
-			detail = pendingDeleteName;
-		}
-		graphics.centeredText(this.font, detail, mx + mw / 2, my + 25, COLOR_MESSAGE);
-		drawModalButton(graphics, "确认", modalConfirmX(), modalButtonY(), 72, 18, mouseX, mouseY);
-		drawModalButton(graphics, "取消", modalCancelX(), modalButtonY(), 72, 18, mouseX, mouseY);
-	}
-
-	private int modalConfirmX() {
-		return this.width / 2 - 80;
-	}
-
-	private int modalCancelX() {
-		return this.width / 2 + 8;
-	}
-
-	private int modalButtonY() {
-		return this.height / 2 - 38 + 48;
-	}
-
-	private void drawModalButton(GuiGraphicsExtractor graphics, String label, int x, int y, int w, int h,
-			int mouseX, int mouseY) {
-		boolean hover = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
-		graphics.fill(x, y, x + w, y + h, hover ? 0xFF7A7A7A : 0xFF505050);
-		graphics.fill(x, y, x + w, y + 1, 0xFF999999);
-		graphics.centeredText(this.font, label, x + w / 2, y + (h - 8) / 2, hover ? COLOR_WHITE : COLOR_HINT);
-	}
-
-	private void confirmDelete() {
-		String name = pendingDeleteName;
-		pendingDeleteName = null;
-		if (name == null) {
-			return;
-		}
-		if (FakePlayerStore.isFavorite(name)) {
-			setMessage("收藏中的假人不可删除，请先取消收藏");
-			return;
-		}
-		FakePlayerStore.removeName(name);
-		refreshList();
-		setMessage("已从列表删除: " + name);
+		String selected = targetName();
+		String keepMessage = this.message;
+		this.minecraft.setScreenAndShow(new ConfirmScreen(confirmed -> {
+			String result = keepMessage;
+			if (confirmed) {
+				FakePlayerStore.removeName(name);
+				result = "已从列表删除: " + name;
+			}
+			if (FakePlayerScreen.this.minecraft != null) {
+				FakePlayerScreen.this.minecraft.setScreenAndShow(new FakePlayerScreen(selected, result));
+			}
+		}, Component.literal("确认从列表删除假人？"),
+				Component.literal("假人: " + name + "（不会影响服务器上的假人）"),
+				Component.literal("确认"), Component.literal("取消")));
 	}
 
 	private void rememberSelection() {
@@ -693,34 +657,7 @@ public class FakePlayerScreen extends ScaledScreen {
 	}
 
 	@Override
-	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-		if (pendingDeleteName != null) {
-			double mx = virtualX(event.x());
-			double my = virtualY(event.y());
-			int by = modalButtonY();
-			if (my >= by && my <= by + 18) {
-				if (mx >= modalConfirmX() && mx <= modalConfirmX() + 72) {
-					confirmDelete();
-					return true;
-				}
-				if (mx >= modalCancelX() && mx <= modalCancelX() + 72) {
-					pendingDeleteName = null;
-					return true;
-				}
-			}
-			return true;
-		}
-		return super.mouseClicked(event, doubleClick);
-	}
-
-	@Override
 	public boolean keyPressed(KeyEvent event) {
-		if (pendingDeleteName != null) {
-			if (event.isEscape()) {
-				pendingDeleteName = null;
-			}
-			return true;
-		}
 		if (event.isEscape()) {
 			// Esc：直接关闭整个界面，并记住下次按 K 回到假人控制页
 			rememberSelection();
@@ -812,7 +749,7 @@ public class FakePlayerScreen extends ScaledScreen {
 					FakePlayerScreen.this.setMessage("收藏中的假人不可删除，请先取消收藏");
 					return;
 				}
-				pendingDeleteName = this.name;
+				askDelete(this.name);
 				return;
 			}
 			if (event.x() >= getX() + getWidth() - 29) {

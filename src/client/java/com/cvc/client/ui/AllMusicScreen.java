@@ -58,6 +58,8 @@ public class AllMusicScreen extends ScaledScreen {
 	private EditBox searchBox;
 	private EditBox customBox;
 	private Button pageAllBtn;
+	private Button prevPageBtn;
+	private Button nextPageBtn;
 	private Button apiBtn;
 
 	private String message = "";
@@ -131,9 +133,9 @@ public class AllMusicScreen extends ScaledScreen {
 
 		// 左侧搜索结果下方：翻页 + 点整页
 		int pageY = oy + 196;
-		addLocked(Button.builder(Component.literal("上一页"), b -> sendCmd("lastpage", "上一页"))
+		prevPageBtn = addLocked(Button.builder(Component.literal("上一页"), b -> sendCmd("lastpage", "上一页"))
 				.bounds(lx, pageY, 50, 18).build());
-		addLocked(Button.builder(Component.literal("下一页"), b -> sendCmd("nextpage", "下一页"))
+		nextPageBtn = addLocked(Button.builder(Component.literal("下一页"), b -> sendCmd("nextpage", "下一页"))
 				.bounds(lx + 54, pageY, 50, 18).build());
 		pageAllBtn = addRenderableWidget(Button.builder(Component.literal("点整页"), b -> onPageAllClick())
 				.bounds(lx + 108, pageY, 70, 18).build());
@@ -324,6 +326,13 @@ public class AllMusicScreen extends ScaledScreen {
 			if (w instanceof EditBox box) {
 				box.setEditable(!batchActive);
 			}
+		}
+		// 翻页按钮按可用性置灰
+		if (prevPageBtn != null) {
+			prevPageBtn.active = !batchActive && AllMusicStore.canGoPrevPage();
+		}
+		if (nextPageBtn != null) {
+			nextPageBtn.active = !batchActive && AllMusicStore.canGoNextPage();
 		}
 		for (AbstractWidget w : searchWidgets) {
 			w.active = !batchActive;
