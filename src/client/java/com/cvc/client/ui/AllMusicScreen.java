@@ -25,7 +25,7 @@ import com.cvc.client.music.AllMusicStore.Song;
  * - 右侧：当前歌单（点击申请插队）
  * - 底部：停止、投票、HUD、自定义指令与返回
  */
-public class AllMusicScreen extends Screen {
+public class AllMusicScreen extends ScaledScreen {
 	private static final int PANEL_W = 460;
 	private static final int PANEL_H = 256;
 	private static final int LEFT_W = 228;
@@ -403,11 +403,13 @@ public class AllMusicScreen extends Screen {
 
 	@Override
 	//#if MC264
-	public void extractRenderState(GuiGraphicsExtractor graphics) {
-		int mouseX = graphics.mouseX();
-		int mouseY = graphics.mouseY();
+	protected void renderContent(GuiGraphicsExtractor graphics) {
+		int mouseX = designMouseX(graphics.mouseX());
+		int mouseY = designMouseY(graphics.mouseY());
 	//#else
-	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+	protected void renderContent(GuiGraphicsExtractor graphics, int rawMouseX, int rawMouseY, float partialTick) {
+		int mouseX = designMouseX(rawMouseX);
+		int mouseY = designMouseY(rawMouseY);
 	//#endif
 		// 与 MaLiLib 界面一致：半透明全屏背景，不单独画面板边框
 		graphics.fill(0, 0, this.width, this.height, COLOR_SCREEN_BG);
@@ -448,9 +450,9 @@ public class AllMusicScreen extends Screen {
 		graphics.text(this.font, "第" + page + "页", lx + 182, oy + 201, COLOR_GRAY, false);
 
 		//#if MC264
-		super.extractRenderState(graphics);
+		superRender(graphics);
 		//#else
-		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+		superRender(graphics, rawMouseX, rawMouseY, partialTick);
 		//#endif
 		drawConfirmModal(graphics, mouseX, mouseY);
 	}
@@ -505,8 +507,8 @@ public class AllMusicScreen extends Screen {
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
 		if (pendingType != PENDING_NONE) {
-			double mx = event.x();
-			double my = event.y();
+			double mx = virtualX(event.x());
+			double my = virtualY(event.y());
 			int bw = 72;
 			int bh = 18;
 			int by = modalButtonY();

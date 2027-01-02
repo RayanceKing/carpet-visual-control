@@ -35,7 +35,7 @@ import com.cvc.client.fakeplayer.FakePlayerStore;
  * - 中间：搜索框 + 该分组下的指令用法列表（翻页）
  * - 右侧：选中指令的详情（完整用法、参数、填入效果）+ 假人名 + 「填入任务」
  */
-public class CommandLibraryScreen extends Screen {
+public class CommandLibraryScreen extends ScaledScreen {
 	private static final int PANEL_W = 460;
 	private static final int PANEL_H = 256;
 	private static final int PAGE_SIZE = 10;
@@ -661,11 +661,13 @@ public class CommandLibraryScreen extends Screen {
 
 	@Override
 	//#if MC264
-	public void extractRenderState(GuiGraphicsExtractor graphics) {
-		int mouseX = graphics.mouseX();
-		int mouseY = graphics.mouseY();
+	protected void renderContent(GuiGraphicsExtractor graphics) {
+		int mouseX = designMouseX(graphics.mouseX());
+		int mouseY = designMouseY(graphics.mouseY());
 	//#else
-	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+	protected void renderContent(GuiGraphicsExtractor graphics, int rawMouseX, int rawMouseY, float partialTick) {
+		int mouseX = designMouseX(rawMouseX);
+		int mouseY = designMouseY(rawMouseY);
 	//#endif
 		// 与 MaLiLib 界面一致：半透明全屏背景，不单独画面板边框
 		graphics.fill(0, 0, this.width, this.height, COLOR_SCREEN_BG);
@@ -746,9 +748,9 @@ public class CommandLibraryScreen extends Screen {
 		}
 
 		//#if MC264
-		super.extractRenderState(graphics);
+		superRender(graphics);
 		//#else
-		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+		superRender(graphics, rawMouseX, rawMouseY, partialTick);
 		//#endif
 		drawConfirmModal(graphics, mouseX, mouseY);
 	}
@@ -797,8 +799,8 @@ public class CommandLibraryScreen extends Screen {
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
 		if (pendingRunCommand != null) {
-			double mx = event.x();
-			double my = event.y();
+			double mx = virtualX(event.x());
+			double my = virtualY(event.y());
 			int by = modalButtonY();
 			if (my >= by && my <= by + 18) {
 				if (mx >= modalConfirmX() && mx <= modalConfirmX() + 72) {
@@ -817,6 +819,8 @@ public class CommandLibraryScreen extends Screen {
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+		mouseX = virtualX(mouseX);
+		mouseY = virtualY(mouseY);
 		if (pendingRunCommand != null) {
 			return true;
 		}

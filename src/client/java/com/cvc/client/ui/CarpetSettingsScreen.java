@@ -1,22 +1,25 @@
 package com.cvc.client.ui;
 
+import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.function.BooleanSupplier;
 
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
+import com.cvc.client.carpet.CarpetGlobalLockStore;
 import com.cvc.client.carpet.CarpetRuleStore;
 import com.cvc.client.carpet.CarpetRuleStore.Rule;
 import com.cvc.client.carpet.CarpetStateStore;
@@ -25,7 +28,7 @@ import com.cvc.client.fakeplayer.FakePlayerStore;
 /**
  * Carpet 设置页面：全部/收藏 + 服务器原生分类 + 搜索 + 规则列表（右侧显示状态） + 详情/设置/查询/锁定面板。
  */
-public class CarpetSettingsScreen extends Screen {
+public class CarpetSettingsScreen extends ScaledScreen {
 	private static final int PANEL_W = 460;
 	private static final int PANEL_H = 256;
 	private static final int PAGE_SIZE = 10;
@@ -152,6 +155,8 @@ public class CarpetSettingsScreen extends Screen {
 				.bounds(dx + 118, oy + 214, 30, 18).build());
 		lockBtn = addRenderableWidget(Button.builder(Component.literal("锁定"), b -> toggleLock())
 				.bounds(dx + 150, oy + 214, 28, 18).build());
+		lockBtn.setTooltip(Tooltip.create(Component.literal("按住Shift点击实现存档规则同步锁定")));
+		lockBtn.setTooltipDelay(Duration.ZERO);
 
 		refreshRules();
 		rebuildDynamic();
@@ -316,17 +321,19 @@ public class CarpetSettingsScreen extends Screen {
 			int w = twoCols ? 86 : 178;
 			int x = dx + col * 90;
 			int y = baseY + row * 16;
-			ActionButton btn = new ActionButton(x, y, w, 15, value,
-					() -> value.equalsIgnoreCase(CarpetStateStore.getValue(target)),
-					() -> {
-						if (valueBox != null) {
-							valueBox.setValue(value);
-						}
-						String cmd = CarpetStateStore.isLocked(target)
-								? "/" + target.manager + " setDefault " + target.id + " " + value
-								: "/" + target.manager + " " + target.id + " " + value;
-						askConfirm("确认修改 Carpet 设置？", cmd, () -> sendSet(target, value));
-					});
+			boolean selected = value.equalsIgnoreCase(CarpetStateStore.getValue(target));
+			Component label = selected
+					? Component.literal(value).withStyle(ChatFormatting.GREEN)
+					: Component.literal(value);
+			Button btn = Button.builder(label, b -> {
+				if (valueBox != null) {
+					valueBox.setValue(value);
+				}
+				String cmd = CarpetStateStore.isLocked(target)
+						? "/" + target.manager + " setDefault " + target.id + " " + value
+						: "/" + target.manager + " " + target.id + " " + value;
+				askConfirm("确认修改 Carpet 设置？", cmd, () -> sendSet(target, value));
+			}).bounds(x, y, w, 15).build();
 			addRenderableWidget(btn);
 			dynamicWidgets.add(btn);
 		}
@@ -448,6 +455,7 @@ public class CarpetSettingsScreen extends Screen {
 				if (selectedRule != null && valueBox != null) {
 					valueBox.setValue(CarpetStateStore.getValue(selectedRule));
 				}
+				rebuildDynamic();
 				updateLockButton();
 				return;
 			}
@@ -473,7 +481,10 @@ public class CarpetSettingsScreen extends Screen {
 			askConfirm("确认取消永久锁定？", "/" + rule.manager + " removeDefault " + rule.id, () -> {
 				FakePlayerStore.sendCommand(rule.manager + " removeDefault " + rule.id);
 				CarpetStateStore.onRemoveDefault(CarpetStateStore.stateKey(rule));
-				message = "已取消永久锁定；重启后恢复默认值";
+				boolean wasGlobal = CarpetGlobalLockStore.has(rule);
+				CarpetGlobalLockStore.remove(rule);
+				message = wasGlobal ? "已取消永久锁定与全局锁定；重启后恢复默认值"
+						: "已取消永久锁定；重启后恢复默认值";
 				updateLockButton();
 			});
 			return;
@@ -496,6 +507,47 @@ public class CarpetSettingsScreen extends Screen {
 			message = "已永久锁定: /" + rule.manager + " setDefault " + rule.id + " " + finalValue;
 			updateLockButton();
 		});
+	}
+
+	/** Shift+点击「锁定」：把规则加入全局锁定清单，之后切换存档/服务器时自动同步 setDefault */
+	private void toggleGlobalLock() {
+		if (selectedRule == null) {
+			message = "请先选择一条规则";
+			return;
+		}
+		Rule rule = selectedRule;
+		if (CarpetGlobalLockStore.has(rule)) {
+			askConfirm("确认取消全局锁定？", "/" + rule.manager + " removeDefault " + rule.id,
+					() -> {
+						CarpetGlobalLockStore.remove(rule);
+						FakePlayerStore.sendCommand(rule.manager + " removeDefault " + rule.id);
+						CarpetStateStore.onRemoveDefault(CarpetStateStore.stateKey(rule));
+						message = "已取消全局锁定，切换存档时不再同步该规则";
+						updateLockButton();
+					});
+			return;
+		}
+		String value = valueBox == null ? "" : valueBox.getValue().trim();
+		if (value.isEmpty()) {
+			value = CarpetStateStore.getValue(rule).trim();
+		}
+		if (value.isEmpty()) {
+			message = "请先输入要锁定的值";
+			return;
+		}
+		String finalValue = value;
+		askConfirm("确认全局锁定该规则？",
+				"/" + rule.manager + " setDefault " + rule.id + " " + finalValue + "（同步到所有存档）",
+				() -> {
+					CarpetGlobalLockStore.put(rule, finalValue);
+					FakePlayerStore.sendCommand(rule.manager + " setDefault " + rule.id + " " + finalValue);
+					CarpetStateStore.onSetDefault(CarpetStateStore.stateKey(rule), finalValue);
+					if (valueBox != null) {
+						valueBox.setValue(finalValue);
+					}
+					message = "已全局锁定: " + rule.id + " = " + finalValue + "（进入其他存档时自动同步）";
+					updateLockButton();
+				});
 	}
 
 	private String trimToWidth(String text, int maxWidth) {
@@ -548,11 +600,13 @@ public class CarpetSettingsScreen extends Screen {
 
 	@Override
 	//#if MC264
-	public void extractRenderState(GuiGraphicsExtractor graphics) {
-		int mouseX = graphics.mouseX();
-		int mouseY = graphics.mouseY();
+	protected void renderContent(GuiGraphicsExtractor graphics) {
+		int mouseX = designMouseX(graphics.mouseX());
+		int mouseY = designMouseY(graphics.mouseY());
 	//#else
-	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+	protected void renderContent(GuiGraphicsExtractor graphics, int rawMouseX, int rawMouseY, float partialTick) {
+		int mouseX = designMouseX(rawMouseX);
+		int mouseY = designMouseY(rawMouseY);
 	//#endif
 		// 与 MaLiLib 界面一致：半透明全屏背景，不单独画面板边框
 		graphics.fill(0, 0, this.width, this.height, COLOR_SCREEN_BG);
@@ -608,7 +662,9 @@ public class CarpetSettingsScreen extends Screen {
 			} else {
 				stateColor = COLOR_GRAY;
 			}
-			graphics.text(this.font, trimToWidth(CarpetStateStore.statusDetail(r), dw),
+			String statusText = CarpetStateStore.statusDetail(r)
+					+ (CarpetGlobalLockStore.has(r) ? " · 全局锁定" : "");
+			graphics.text(this.font, trimToWidth(statusText, dw),
 					dx, oy + 95, stateColor, false);
 
 			String meta = "类型: " + r.type;
@@ -623,9 +679,9 @@ public class CarpetSettingsScreen extends Screen {
 		}
 
 		//#if MC264
-		super.extractRenderState(graphics);
+		superRender(graphics);
 		//#else
-		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+		superRender(graphics, rawMouseX, rawMouseY, partialTick);
 		//#endif
 		drawConfirmModal(graphics, mouseX, mouseY);
 	}
@@ -680,9 +736,15 @@ public class CarpetSettingsScreen extends Screen {
 
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+		double mx = virtualX(event.x());
+		double my = virtualY(event.y());
+		// Shift+点击「锁定」走全局锁定，普通点击维持当前存档锁定
+		if (confirmAction == null && event.hasShiftDown() && lockBtn != null && lockBtn.active
+				&& lockBtn.isMouseOver(mx, my)) {
+			toggleGlobalLock();
+			return true;
+		}
 		if (confirmAction != null) {
-			double mx = event.x();
-			double my = event.y();
 			int by = modalButtonY();
 			if (my >= by && my <= by + 18) {
 				if (mx >= modalConfirmX() && mx <= modalConfirmX() + 72) {
@@ -701,6 +763,8 @@ public class CarpetSettingsScreen extends Screen {
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+		mouseX = virtualX(mouseX);
+		mouseY = virtualY(mouseY);
 		if (mouseX >= bx && mouseX < lx && mouseY >= oy + 25 && mouseY < oy + 169
 				&& CarpetRuleStore.categories().size() > CATEGORY_PAGE_SIZE) {
 			changeCategoryPage(scrollY < 0 ? 1 : -1);
@@ -849,51 +913,4 @@ public class CarpetSettingsScreen extends Screen {
 		}
 	}
 
-	private class ActionButton extends AbstractWidget {
-		private final String label;
-		private final BooleanSupplier selected;
-		private final Runnable action;
-
-		ActionButton(int x, int y, int width, int height, String label, BooleanSupplier selected, Runnable action) {
-			super(x, y, width, height, Component.literal(label));
-			this.label = label;
-			this.selected = selected;
-			this.action = action;
-		}
-
-		@Override
-		//#if MC264
-		protected void extractWidgetRenderState(GuiGraphicsExtractor graphics) {
-			int mouseX = graphics.mouseX();
-			int mouseY = graphics.mouseY();
-		//#else
-		protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-		//#endif
-			boolean sel = this.selected != null && this.selected.getAsBoolean();
-			int bg;
-			if (sel) {
-				bg = isHovered() ? 0xCC3F7F3F : 0xAA2E6B2E;
-			} else {
-				bg = isHovered() ? 0xAA555555 : 0x88333333;
-			}
-			graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), bg);
-			graphics.fill(getX(), getY(), getX() + getWidth(), getY() + 1, sel ? 0xFF88DD88 : 0xFF666666);
-			graphics.fill(getX(), getY() + getHeight() - 1, getX() + getWidth(), getY() + getHeight(),
-					sel ? 0xFF1E4A1E : 0xFF222222);
-			String text = CarpetSettingsScreen.this.trimToWidth(this.label, getWidth() - 6);
-			graphics.centeredText(CarpetSettingsScreen.this.font, text,
-					getX() + getWidth() / 2, getY() + (getHeight() - 8) / 2,
-					sel ? 0xFFD8FFD8 : COLOR_WHITE);
-		}
-
-		@Override
-		public void onClick(MouseButtonEvent event, boolean doubleClick) {
-			this.action.run();
-		}
-
-		@Override
-		protected void updateWidgetNarration(NarrationElementOutput output) {
-			this.defaultButtonNarrationText(output);
-		}
-	}
 }

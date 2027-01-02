@@ -1,5 +1,10 @@
 pluginManagement {
 	repositories {
+		// GitHub Actions 共享 IP 容易被 Maven Central 限流（429），优先走镜像
+		maven {
+			name = 'MavenCentralMirror'
+			url = 'https://mirrors.cloud.tencent.com/nexus/repository/maven-public/'
+		}
 		maven {
 			name = 'Fabric'
 			url = 'https://maven.fabricmc.net/'
@@ -9,6 +14,30 @@ pluginManagement {
 }
 
 rootProject.name = 'carpet-visual-control'
+
+// 把 Maven Central 镜像插到 Central 之前，避免 Loom 自动添加的 mavenCentral() 先命中限流；
+// 保留 Loom 本地仓库、Fabric、Mojang 与 exclusiveContent 声明的 Masa 仓库顺序不变。
+gradle.projectsEvaluated {
+	gradle.allprojects { p ->
+		def repos = p.repositories
+		int centralIdx = repos.findIndexOf { repo ->
+			repo instanceof org.gradle.api.artifacts.repositories.MavenArtifactRepository &&
+					repo.url.toString().startsWith('https://repo.maven.apache.org/maven2')
+		}
+		if (centralIdx >= 0 && repos.findByName('MavenCentralMirror') == null) {
+			def mirror = repos.maven {
+				name = 'MavenCentralMirror'
+				url = 'https://mirrors.cloud.tencent.com/nexus/repository/maven-public/'
+				// 与 version.gradle 的 exclusiveContent 保持一致：Masa 制品只走 Masa 仓库
+				content {
+					excludeGroupByRegex 'fi\\.dy\\.masa.*'
+				}
+			}
+			repos.remove(mirror)
+			repos.add(centralIdx, mirror)
+		}
+	}
+}
 
 new groovy.json.JsonSlurper().parse(file('minecraft_versions.json')).each { String mcVersion ->
 	include(":${mcVersion}")

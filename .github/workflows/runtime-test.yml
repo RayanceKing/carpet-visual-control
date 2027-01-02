@@ -1,0 +1,132 @@
+name: MC Runtime Test
+
+# 使用 headlesshq/mc-runtime-test 在 CI 中真实启动 Fabric 客户端并进入单人世界，
+# 用于验证 Mixin 注入、客户端入口与各版本运行期兼容性。
+# 26.4 / 26.4.1 目前尚无对应的 mc-runtime-test-mod 制品，由 build-release.yml 负责编译校验。
+
+on:
+  workflow_dispatch:
+    inputs:
+      minecraft_version:
+        description: 要测试的 Minecraft 版本（all 表示全部受支持版本）
+        required: true
+        type: choice
+        default: all
+        options:
+          - all
+          - '1.21.11'
+          - '26.1'
+          - '26.1.1'
+          - '26.1.2'
+          - '26.2'
+          - '26.3'
+  push:
+    branches:
+      - dev
+      - 26.x
+    tags:
+      - 'v*'
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  resolve:
+    name: Resolve runtime test matrix
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.targets.outputs.matrix }}
+    steps:
+      - id: targets
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.minecraft_version }}
+        run: |
+          # fabric_api 与 version.gradle 中的 fabricApiVersions 保持一致（去掉 +mc 后缀）
+          ALL='[
+            {"minecraft_version":"1.21.11","java":"21","fabric_api":"0.141.6"},
+            {"minecraft_version":"26.1","java":"25","fabric_api":"0.145.1"},
+            {"minecraft_version":"26.1.1","java":"25","fabric_api":"0.145.4"},
+            {"minecraft_version":"26.1.2","java":"25","fabric_api":"0.155.5"},
+            {"minecraft_version":"26.2","java":"25","fabric_api":"0.161.2"},
+            {"minecraft_version":"26.3","java":"25","fabric_api":"0.170.0"}
+          ]'
+          if [[ -z "$INPUT_VERSION" || "$INPUT_VERSION" == "all" ]]; then
+            matrix="$(jq -cn --argjson all "$ALL" '$all')"
+          else
+            matrix="$(jq -cn --argjson all "$ALL" --arg v "$INPUT_VERSION" '[$all[] | select(.minecraft_version == $v)]')"
+            if [[ "$matrix" == "[]" ]]; then
+              echo "Unsupported or runtime-untested Minecraft version: $INPUT_VERSION" >&2
+              exit 1
+            fi
+          fi
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "matrix=$matrix"
+
+  runtime-test:
+    name: MC ${{ matrix.minecraft_version }} / Fabric
+    needs: resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # 本仓库为 SHA-256 对象格式，runner 默认 git init 为 sha1
+    env:
+      GIT_DEFAULT_HASH: sha256
+      # PR 事件下 github.ref_name 为 "<号>/merge"，需使用完整 ref 才能正确检出
+      CHECKOUT_REF: ${{ github.event.pull_request && format('refs/pull/{0}/merge', github.event.pull_request.number) || github.ref_name }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include: ${{ fromJSON(needs.resolve.outputs.matrix) }}
+    steps:
+      - name: Configure Git for SHA-256 repository
+        run: git config --global init.defaultObjectFormat sha256
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Build mod
+        env:
+          MINECRAFT_VERSION: ${{ matrix.minecraft_version }}
+        run: |
+          # 偶发的 429 / 网络抖动重试一次
+          ./gradlew ":${MINECRAFT_VERSION}:build" --console=plain \
+            || ./gradlew ":${MINECRAFT_VERSION}:build" --console=plain
+      - name: Stage mod into run/mods
+        env:
+          MINECRAFT_VERSION: ${{ matrix.minecraft_version }}
+        run: |
+          mkdir -p run/mods
+          cp "versions/${MINECRAFT_VERSION}/build/libs"/carpet-visual-control-*+mc"${MINECRAFT_VERSION}".jar run/mods/
+          ls -l run/mods
+      - name: Run MC client (MC-Runtime-Test)
+        uses: headlesshq/mc-runtime-test@5.1.0
+        with:
+          mc: ${{ matrix.minecraft_version }}
+          modloader: fabric
+          mc-runtime-test: fabric
+          mc-runtime-test-version: latest
+          fabric-api: ${{ matrix.fabric_api }}
+          java: ${{ matrix.java }}
+          cache-mc: github
+      - name: Upload crash reports and logs
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: runtime-test-logs-${{ matrix.minecraft_version }}
+          path: |
+            run/crash-reports/**
+            run/logs/**
+            HeadlessMC/logs/**
+          if-no-files-found: ignore
+          retention-days: 7
