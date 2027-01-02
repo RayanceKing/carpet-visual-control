@@ -59,9 +59,6 @@ public class CarpetSettingsScreen extends ScaledScreen {
 	private Rule selectedRule = null;
 	private String message = "选择规则后可查询/设置/锁定";
 	/** 修改规则前的二次确认弹窗内容 */
-	private String confirmTitle = null;
-	private String confirmDetail = null;
-	private Runnable confirmAction = null;
 
 	private List<Rule> currentList = new ArrayList<>();
 	private final List<AbstractWidget> categoryWidgets = new ArrayList<>();
@@ -148,6 +145,9 @@ public class CarpetSettingsScreen extends ScaledScreen {
 		valueBox = new EditBox(this.font, dx, oy + 214, 84, 18, Component.literal("值"));
 		valueBox.setMaxLength(128);
 		valueBox.setHint(Component.literal("输入值"));
+		if (selectedRule != null) {
+			valueBox.setValue(CarpetStateStore.getValue(selectedRule));
+		}
 		addRenderableWidget(valueBox);
 		addRenderableWidget(Button.builder(Component.literal("设置"), b -> applyValue())
 				.bounds(dx + 86, oy + 214, 30, 18).build());
@@ -357,23 +357,7 @@ public class CarpetSettingsScreen extends ScaledScreen {
 	}
 
 	private void askConfirm(String title, String detail, Runnable action) {
-		confirmTitle = title;
-		confirmDetail = detail;
-		confirmAction = action;
-	}
-
-	private void cancelConfirm() {
-		confirmTitle = null;
-		confirmDetail = null;
-		confirmAction = null;
-	}
-
-	private void confirmPending() {
-		Runnable action = confirmAction;
-		cancelConfirm();
-		if (action != null) {
-			action.run();
-		}
+		openNativeConfirm(title, detail + "\n点击「确认」后发送到服务器", action);
 	}
 
 	private void sendSet(Rule rule, String value) {
@@ -690,80 +674,15 @@ public class CarpetSettingsScreen extends ScaledScreen {
 		//#else
 		superRender(graphics, rawMouseX, rawMouseY, partialTick);
 		//#endif
-		drawConfirmModal(graphics, mouseX, mouseY);
-	}
-
-	private int modalX() {
-		return this.width / 2 - 150;
-	}
-
-	private int modalY() {
-		return this.height / 2 - 42;
-	}
-
-	private int modalConfirmX() {
-		return modalX() + 74;
-	}
-
-	private int modalCancelX() {
-		return modalX() + 154;
-	}
-
-	private int modalButtonY() {
-		return modalY() + 56;
-	}
-
-	private void drawConfirmModal(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
-		if (confirmAction == null) {
-			return;
-		}
-		int mx = modalX();
-		int my = modalY();
-		int mw = 300;
-		int mh = 84;
-		graphics.fill(mx - 1, my - 1, mx + mw + 1, my + mh + 1, 0xFF666666);
-		graphics.fill(mx, my, mx + mw, my + mh, 0xEE101010);
-		graphics.centeredText(this.font, confirmTitle == null ? "确认修改？" : confirmTitle,
-				mx + mw / 2, my + 9, COLOR_WHITE);
-		String detail = confirmDetail == null ? "" : confirmDetail;
-		graphics.text(this.font, trimToWidth(detail, mw - 16), mx + 8, my + 29, COLOR_MESSAGE, false);
-		graphics.centeredText(this.font, "点击「确认」后发送到服务器",
-				mx + mw / 2, my + 42, COLOR_GRAY);
-		drawModalButton(graphics, "确认", modalConfirmX(), modalButtonY(), 72, 18, mouseX, mouseY);
-		drawModalButton(graphics, "取消", modalCancelX(), modalButtonY(), 72, 18, mouseX, mouseY);
-	}
-
-	private void drawModalButton(GuiGraphicsExtractor graphics, String label, int x, int y, int w, int h,
-			int mouseX, int mouseY) {
-		boolean hover = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
-		graphics.fill(x, y, x + w, y + h, hover ? 0xFF7A7A7A : 0xFF505050);
-		graphics.fill(x, y, x + w, y + 1, 0xFF999999);
-		graphics.centeredText(this.font, label, x + w / 2, y + (h - 8) / 2, hover ? COLOR_WHITE : COLOR_HINT);
 	}
 
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-		double mx = virtualX(event.x());
-		double my = virtualY(event.y());
 		// Shift+点击「锁定」走全局锁定，普通点击维持当前存档锁定
 		// 原生控件矩形已按缩放比例换算为真实坐标，这里必须用事件原始坐标做悬停判定
-		if (confirmAction == null && event.hasShiftDown() && lockBtn != null && lockBtn.active
+		if (event.hasShiftDown() && lockBtn != null && lockBtn.active
 				&& lockBtn.isMouseOver(event.x(), event.y())) {
 			toggleGlobalLock();
-			return true;
-		}
-		if (confirmAction != null) {
-			int by = modalButtonY();
-			if (my >= by && my <= by + 18) {
-				if (mx >= modalConfirmX() && mx <= modalConfirmX() + 72) {
-					confirmPending();
-					return true;
-				}
-				if (mx >= modalCancelX() && mx <= modalCancelX() + 72) {
-					cancelConfirm();
-					return true;
-				}
-			}
 			return true;
 		}
 		return super.mouseClicked(event, doubleClick);
@@ -792,12 +711,6 @@ public class CarpetSettingsScreen extends ScaledScreen {
 
 	@Override
 	public boolean keyPressed(KeyEvent event) {
-		if (confirmAction != null) {
-			if (event.isEscape()) {
-				cancelConfirm();
-			}
-			return true;
-		}
 		if (event.isEscape()) {
 			// Esc：关闭界面，并记住下次按 K 回到 Carpet 设置页
 			FakePlayerStore.setLastPage("carpet");

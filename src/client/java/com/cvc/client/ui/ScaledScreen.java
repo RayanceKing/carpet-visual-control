@@ -4,10 +4,12 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Set;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.narration.NarratableEntry;
+import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
@@ -64,6 +66,25 @@ public abstract class ScaledScreen extends Screen {
 			w.setY(sy);
 		}
 		return super.addRenderableWidget(widget);
+	}
+
+	/**
+	 * 使用原版 ConfirmScreen 弹出确认框：确认或取消（含 Esc）后重新显示当前界面。
+	 * 复用同一界面实例，Screen 重建控件时会按既有字段恢复搜索词、选中项、页码等状态。
+	 */
+	protected final void openNativeConfirm(String title, String message, Runnable onConfirm) {
+		if (this.minecraft == null) {
+			return;
+		}
+		Minecraft mc = this.minecraft;
+		Screen self = this;
+		mc.setScreenAndShow(new ConfirmScreen(confirmed -> {
+			if (confirmed && onConfirm != null) {
+				onConfirm.run();
+			}
+			mc.setScreenAndShow(self);
+		}, Component.literal(title), Component.literal(message),
+				Component.literal("确认"), Component.literal("取消")));
 	}
 
 	/** 鼠标真实坐标换算到设计坐标（自定义点击/滚轮区域判定使用） */

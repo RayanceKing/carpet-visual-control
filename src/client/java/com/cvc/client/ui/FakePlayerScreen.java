@@ -10,7 +10,6 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
-import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -69,6 +68,7 @@ public class FakePlayerScreen extends ScaledScreen {
 
 	private final String initialName;
 	private final String initialMessage;
+	private boolean initialMessageApplied = false;
 
 	public FakePlayerScreen() {
 		this(null, null);
@@ -89,10 +89,17 @@ public class FakePlayerScreen extends ScaledScreen {
 		ox = (this.width - PANEL_W) / 2;
 		oy = (this.height - PANEL_H) / 2;
 		int rx = ox + 150;
-		if (initialMessage != null) {
+		if (initialMessage != null && !initialMessageApplied) {
 			message = initialMessage;
+			initialMessageApplied = true;
 		}
 		shownSafeAfkStatus = FakePlayerStore.getSafeAfkStatus();
+
+		// 从原版确认弹窗返回时会重建控件，先保存已输入的内容
+		String prevName = nameBox != null ? nameBox.getValue() : null;
+		String prevAttackTicks = attackTicksBox != null ? attackTicksBox.getValue() : "12";
+		String prevUseTicks = useTicksBox != null ? useTicksBox.getValue() : "1";
+		String prevSafeAfk = safeAfkBox != null ? safeAfkBox.getValue() : "10";
 
 		List<String> names = FakePlayerStore.getNames();
 
@@ -100,7 +107,9 @@ public class FakePlayerScreen extends ScaledScreen {
 		nameBox = new EditBox(this.font, rx + 34, oy + 22, 96, 18, Component.literal("假人名称"));
 		nameBox.setMaxLength(16);
 		nameBox.setHint(Component.literal("名称"));
-		if (initialName != null && isValidName(initialName)) {
+		if (prevName != null) {
+			nameBox.setValue(prevName);
+		} else if (initialName != null && isValidName(initialName)) {
 			nameBox.setValue(initialName);
 		} else if (!names.isEmpty()) {
 			nameBox.setValue(names.get(0));
@@ -143,7 +152,7 @@ public class FakePlayerScreen extends ScaledScreen {
 				.bounds(rx + 72, oy + 142, 34, 18).build());
 		addRenderableWidget(Button.builder(Component.literal("间隔"), b -> actionFromBox(true))
 				.bounds(rx + 110, oy + 142, 34, 18).build());
-		attackTicksBox = addTicksBox(rx + 148, oy + 142, "12");
+		attackTicksBox = addTicksBox(rx + 148, oy + 142, prevAttackTicks);
 
 		// 右键
 		addRenderableWidget(Button.builder(Component.literal("单次"), b -> action(false, "once", 0))
@@ -152,12 +161,12 @@ public class FakePlayerScreen extends ScaledScreen {
 				.bounds(rx + 72, oy + 162, 34, 18).build());
 		addRenderableWidget(Button.builder(Component.literal("间隔"), b -> actionFromBox(false))
 				.bounds(rx + 110, oy + 162, 34, 18).build());
-		useTicksBox = addTicksBox(rx + 148, oy + 162, "1");
+		useTicksBox = addTicksBox(rx + 148, oy + 162, prevUseTicks);
 
 		// 右侧：安全挂机阈值（默认 10 血），血量低于阈值时假人自动下线
 		safeAfkBox = new EditBox(this.font, rx + 208, oy + 148, 34, 18, Component.literal("安全挂机阈值"));
 		safeAfkBox.setMaxLength(2);
-		safeAfkBox.setValue("10");
+		safeAfkBox.setValue(prevSafeAfk);
 		addRenderableWidget(safeAfkBox);
 		addRenderableWidget(Button.builder(Component.literal("设置"), b -> applySafeAfk())
 				.bounds(rx + 246, oy + 148, 56, 18).build());
@@ -628,25 +637,15 @@ public class FakePlayerScreen extends ScaledScreen {
 		//#endif
 	}
 
-	/** 使用原版确认弹窗（ConfirmScreen + 原生按钮）二次确认删除列表假人 */
+	/** 使用原版确认弹窗二次确认删除列表假人 */
 	private void askDelete(String name) {
-		if (this.minecraft == null) {
-			return;
-		}
-		String selected = targetName();
-		String keepMessage = this.message;
-		this.minecraft.setScreenAndShow(new ConfirmScreen(confirmed -> {
-			String result = keepMessage;
-			if (confirmed) {
-				FakePlayerStore.removeName(name);
-				result = "已从列表删除: " + name;
-			}
-			if (FakePlayerScreen.this.minecraft != null) {
-				FakePlayerScreen.this.minecraft.setScreenAndShow(new FakePlayerScreen(selected, result));
-			}
-		}, Component.literal("确认从列表删除假人？"),
-				Component.literal("假人: " + name + "（不会影响服务器上的假人）"),
-				Component.literal("确认"), Component.literal("取消")));
+		openNativeConfirm("确认从列表删除假人？",
+				"假人: " + name + "（不会影响服务器上的假人）",
+				() -> {
+					FakePlayerStore.removeName(name);
+					refreshList();
+					setMessage("已从列表删除: " + name);
+				});
 	}
 
 	private void rememberSelection() {

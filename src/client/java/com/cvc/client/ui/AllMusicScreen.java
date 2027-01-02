@@ -63,6 +63,8 @@ public class AllMusicScreen extends ScaledScreen {
 	private Button apiBtn;
 
 	private String message = "";
+	private String searchText = "";
+	private String customText = "";
 	private long autoRefreshQueueAt = 0L;
 	private boolean wasBatchActive = false;
 
@@ -72,9 +74,6 @@ public class AllMusicScreen extends ScaledScreen {
 	private String searchSig = "";
 	private String queueSig = "";
 
-	private int pendingType = PENDING_NONE;
-	private int pendingIndex = 0;
-	private String pendingDetail = "";
 
 	public AllMusicScreen() {
 		super(Component.literal("AllMusic 点歌"));
@@ -118,6 +117,8 @@ public class AllMusicScreen extends ScaledScreen {
 		searchBox = new EditBox(this.font, lx + 60, topY, 120, 18, Component.literal("搜索"));
 		searchBox.setMaxLength(80);
 		searchBox.setHint(Component.literal("歌名/歌手"));
+		searchBox.setValue(searchText);
+		searchBox.setResponder(s -> searchText = s);
 		addLocked(searchBox);
 		addLocked(Button.builder(Component.literal("搜索"), b -> search())
 				.bounds(lx + 184, topY, 44, 18).build());
@@ -175,6 +176,8 @@ public class AllMusicScreen extends ScaledScreen {
 		customBox = new EditBox(this.font, lx + 222, rowB, 176, 18, Component.literal("自定义参数"));
 		customBox.setMaxLength(100);
 		customBox.setHint(Component.literal("自定义 /music 参数"));
+		customBox.setValue(customText);
+		customBox.setResponder(s -> customText = s);
 		addLocked(customBox);
 		addLocked(Button.builder(Component.literal("发送"), b -> sendCustom())
 				.bounds(ox + PANEL_W - 8 - 42, rowB, 42, 18).build());
@@ -256,36 +259,34 @@ public class AllMusicScreen extends ScaledScreen {
 			message = "请先搜索歌曲";
 			return;
 		}
-		pendingType = PENDING_PAGE;
-		pendingIndex = 0;
-		pendingDetail = "将点歌当前页 " + results.size() + " 首歌曲";
+		String detail = "将点歌当前页 " + results.size() + " 首歌曲";
+		openNativeConfirm("确认点整页？", detail,
+				() -> confirmPending(PENDING_PAGE, 0, detail));
 	}
 
-	/** 点击左侧搜索结果：弹出确认点歌 */
+	/** 点击左侧搜索结果：弹出原版确认点歌 */
 	private void askConfirmSong(Song song, int pos) {
 		if (batchLocked()) {
 			return;
 		}
-		pendingType = PENDING_SONG;
-		pendingIndex = song.index > 0 ? song.index : pos + 1;
-		pendingDetail = song.name + (song.artist.isEmpty() ? "" : " - " + song.artist);
+		int index = song.index > 0 ? song.index : pos + 1;
+		String detail = song.name + (song.artist.isEmpty() ? "" : " - " + song.artist);
+		openNativeConfirm("确认点歌？", detail,
+				() -> confirmPending(PENDING_SONG, index, detail));
 	}
 
-	/** 点击右侧当前歌单：弹出确认申请插队 */
+	/** 点击右侧当前歌单：弹出原版确认申请插队 */
 	private void requestPush(Song song, int pos) {
 		if (batchLocked()) {
 			return;
 		}
-		pendingType = PENDING_PUSH;
-		pendingIndex = song.index > 0 ? song.index : pos + 1;
-		pendingDetail = song.name + (song.artist.isEmpty() ? "" : " - " + song.artist);
+		int index = song.index > 0 ? song.index : pos + 1;
+		String detail = song.name + (song.artist.isEmpty() ? "" : " - " + song.artist);
+		openNativeConfirm("确认申请插队？", detail,
+				() -> confirmPending(PENDING_PUSH, index, detail));
 	}
 
-	private void confirmPending() {
-		int type = pendingType;
-		int index = pendingIndex;
-		String detail = pendingDetail;
-		pendingType = PENDING_NONE;
+	private void confirmPending(int type, int index, String detail) {
 		if (type == PENDING_SONG) {
 			String keyword = AllMusicStore.getSearchKeyword();
 			AllMusicStore.send("select " + index);
@@ -413,12 +414,8 @@ public class AllMusicScreen extends ScaledScreen {
 	@Override
 	//#if MC264
 	protected void renderContent(GuiGraphicsExtractor graphics) {
-		int mouseX = designMouseX(graphics.mouseX());
-		int mouseY = designMouseY(graphics.mouseY());
 	//#else
 	protected void renderContent(GuiGraphicsExtractor graphics, int rawMouseX, int rawMouseY, float partialTick) {
-		int mouseX = designMouseX(rawMouseX);
-		int mouseY = designMouseY(rawMouseY);
 	//#endif
 		// 与 MaLiLib 界面一致：半透明全屏背景，不单独画面板边框
 		graphics.fill(0, 0, this.width, this.height, COLOR_SCREEN_BG);
@@ -463,78 +460,9 @@ public class AllMusicScreen extends ScaledScreen {
 		//#else
 		superRender(graphics, rawMouseX, rawMouseY, partialTick);
 		//#endif
-		drawConfirmModal(graphics, mouseX, mouseY);
-	}
-
-	private void drawConfirmModal(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
-		if (pendingType == PENDING_NONE) {
-			return;
-		}
-		int mw = 236;
-		int mh = 76;
-		int mx = this.width / 2 - mw / 2;
-		int my = this.height / 2 - mh / 2;
-		graphics.fill(mx - 1, my - 1, mx + mw + 1, my + mh + 1, COLOR_BORDER);
-		graphics.fill(mx, my, mx + mw, my + mh, 0xEE101010);
-
-		String title = pendingType == PENDING_PAGE ? "确认点整页？"
-				: (pendingType == PENDING_PUSH ? "确认申请插队？" : "确认点歌？");
-		graphics.centeredText(this.font, title, mx + mw / 2, my + 8, COLOR_WHITE);
-		graphics.centeredText(this.font, trimToWidth(pendingDetail, mw - 16), mx + mw / 2, my + 25, COLOR_MESSAGE);
-
-		int bw = 72;
-		int bh = 18;
-		int bx1 = modalConfirmX();
-		int bx2 = modalCancelX();
-		int by = modalButtonY();
-		drawModalButton(graphics, "确认", bx1, by, bw, bh, mouseX, mouseY);
-		drawModalButton(graphics, "取消", bx2, by, bw, bh, mouseX, mouseY);
-	}
-
-	private int modalConfirmX() {
-		return this.width / 2 - 80;
-	}
-
-	private int modalCancelX() {
-		return this.width / 2 + 8;
-	}
-
-	private int modalButtonY() {
-		return this.height / 2 - 38 + 48;
-	}
-
-	private void drawModalButton(GuiGraphicsExtractor graphics, String label, int x, int y, int w, int h,
-			int mouseX, int mouseY) {
-		boolean hover = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
-		graphics.fill(x, y, x + w, y + h, hover ? 0xFF7A7A7A : 0xFF505050);
-		graphics.fill(x, y, x + w, y + 1, 0xFF999999);
-		graphics.centeredText(this.font, label, x + w / 2, y + (h - 8) / 2, hover ? COLOR_WHITE : COLOR_HINT);
 	}
 
 	// ---------------- 输入处理 ----------------
-
-	@Override
-	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-		if (pendingType != PENDING_NONE) {
-			double mx = virtualX(event.x());
-			double my = virtualY(event.y());
-			int bw = 72;
-			int bh = 18;
-			int by = modalButtonY();
-			int bx1 = modalConfirmX();
-			int bx2 = modalCancelX();
-			if (mx >= bx1 && mx <= bx1 + bw && my >= by && my <= by + bh) {
-				confirmPending();
-				return true;
-			}
-			if (mx >= bx2 && mx <= bx2 + bw && my >= by && my <= by + bh) {
-				pendingType = PENDING_NONE;
-				return true;
-			}
-			return true;
-		}
-		return super.mouseClicked(event, doubleClick);
-	}
 
 	@Override
 	public boolean keyPressed(KeyEvent event) {
@@ -546,10 +474,6 @@ public class AllMusicScreen extends ScaledScreen {
 			return true;
 		}
 		if (event.isEscape()) {
-			if (pendingType != PENDING_NONE) {
-				pendingType = PENDING_NONE;
-				return true;
-			}
 			FakePlayerStore.setLastPage("music");
 			if (this.minecraft != null) {
 				this.minecraft.setScreenAndShow(null);
@@ -557,10 +481,6 @@ public class AllMusicScreen extends ScaledScreen {
 			return true;
 		}
 		if (event.isConfirmation()) {
-			if (pendingType != PENDING_NONE) {
-				confirmPending();
-				return true;
-			}
 			if (searchBox != null && searchBox.isFocused()) {
 				search();
 				return true;

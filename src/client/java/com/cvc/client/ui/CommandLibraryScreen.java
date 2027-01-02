@@ -95,8 +95,6 @@ public class CommandLibraryScreen extends ScaledScreen {
 	private int paramPage = 0;
 	/** 上一次构建参数控件对应的指令，切指令时清空已填的值 */
 	private String lastParamEntry = "";
-	/** 等待二次确认执行一次的指令；不为 null 时显示确认弹窗 */
-	private String pendingRunCommand = null;
 	/** 参数输入框 -> 参数名（用于 Tab 补全） */
 	private final Map<EditBox, String> paramBoxParams = new LinkedHashMap<>();
 	/** Tab 补全循环状态：记录上次补全的输入框、候选列表与序号 */
@@ -346,7 +344,7 @@ public class CommandLibraryScreen extends ScaledScreen {
 		return true;
 	}
 
-	/** 「执行一次」：校验参数后弹出二次确认 */
+	/** 「执行一次」：校验参数后弹出原版二次确认 */
 	private void askRunOnce() {
 		if (selectedEntry == null) {
 			message = "请先选择一条指令";
@@ -355,70 +353,11 @@ public class CommandLibraryScreen extends ScaledScreen {
 		if (!checkParamsFilled()) {
 			return;
 		}
-		pendingRunCommand = buildCommand(selectedEntry, false);
-	}
-
-	private void confirmRunOnce() {
-		String cmd = pendingRunCommand;
-		pendingRunCommand = null;
-		if (cmd == null) {
-			return;
-		}
-		FakePlayerStore.sendCommand(cmd);
-		message = trimToWidth("已执行: " + cmd, dw);
-	}
-
-	private void cancelRunOnce() {
-		pendingRunCommand = null;
-		message = "已取消执行";
-	}
-
-	private int modalX() {
-		return this.width / 2 - 170;
-	}
-
-	private int modalY() {
-		return this.height / 2 - 42;
-	}
-
-	private int modalConfirmX() {
-		return modalX() + 94;
-	}
-
-	private int modalCancelX() {
-		return modalX() + 174;
-	}
-
-	private int modalButtonY() {
-		return modalY() + 56;
-	}
-
-	/** 执行一次前的二次确认弹窗 */
-	private void drawConfirmModal(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
-		if (pendingRunCommand == null) {
-			return;
-		}
-		int mw = 340;
-		int mh = 84;
-		int mx = modalX();
-		int my = modalY();
-		graphics.fill(mx - 1, my - 1, mx + mw + 1, my + mh + 1, 0xFF666666);
-		graphics.fill(mx, my, mx + mw, my + mh, 0xEE101010);
-		graphics.centeredText(this.font, "确认执行指令？", mx + mw / 2, my + 9, COLOR_WHITE);
-		graphics.text(this.font, trimToWidth(pendingRunCommand, mw - 16), mx + 8, my + 29,
-				COLOR_INDEX, false);
-		graphics.centeredText(this.font, "点击「确认」后发送到服务器执行一次", mx + mw / 2, my + 42,
-				COLOR_GRAY);
-		drawModalButton(graphics, "确认", modalConfirmX(), modalButtonY(), 72, 18, mouseX, mouseY);
-		drawModalButton(graphics, "取消", modalCancelX(), modalButtonY(), 72, 18, mouseX, mouseY);
-	}
-
-	private void drawModalButton(GuiGraphicsExtractor graphics, String label, int x, int y, int w, int h,
-			int mouseX, int mouseY) {
-		boolean hover = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
-		graphics.fill(x, y, x + w, y + h, hover ? 0xFF7A7A7A : 0xFF505050);
-		graphics.fill(x, y, x + w, y + 1, 0xFF999999);
-		graphics.centeredText(this.font, label, x + w / 2, y + (h - 8) / 2, hover ? COLOR_WHITE : COLOR_HINT);
+		String cmd = buildCommand(selectedEntry, false);
+		openNativeConfirm("确认执行指令？", cmd + "\n点击「确认」后发送到服务器执行一次", () -> {
+			FakePlayerStore.sendCommand(cmd);
+			message = trimToWidth("已执行: " + cmd, dw);
+		});
 	}
 
 	// ---------------- 参数 Tab 补全 ----------------
@@ -662,12 +601,8 @@ public class CommandLibraryScreen extends ScaledScreen {
 	@Override
 	//#if MC264
 	protected void renderContent(GuiGraphicsExtractor graphics) {
-		int mouseX = designMouseX(graphics.mouseX());
-		int mouseY = designMouseY(graphics.mouseY());
 	//#else
 	protected void renderContent(GuiGraphicsExtractor graphics, int rawMouseX, int rawMouseY, float partialTick) {
-		int mouseX = designMouseX(rawMouseX);
-		int mouseY = designMouseY(rawMouseY);
 	//#endif
 		// 与 MaLiLib 界面一致：半透明全屏背景，不单独画面板边框
 		graphics.fill(0, 0, this.width, this.height, COLOR_SCREEN_BG);
@@ -752,7 +687,6 @@ public class CommandLibraryScreen extends ScaledScreen {
 		//#else
 		superRender(graphics, rawMouseX, rawMouseY, partialTick);
 		//#endif
-		drawConfirmModal(graphics, mouseX, mouseY);
 	}
 
 	private String trimToWidth(String text, int maxWidth) {
@@ -797,33 +731,9 @@ public class CommandLibraryScreen extends ScaledScreen {
 	// ---------------- 输入处理 ----------------
 
 	@Override
-	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-		if (pendingRunCommand != null) {
-			double mx = virtualX(event.x());
-			double my = virtualY(event.y());
-			int by = modalButtonY();
-			if (my >= by && my <= by + 18) {
-				if (mx >= modalConfirmX() && mx <= modalConfirmX() + 72) {
-					confirmRunOnce();
-					return true;
-				}
-				if (mx >= modalCancelX() && mx <= modalCancelX() + 72) {
-					cancelRunOnce();
-					return true;
-				}
-			}
-			return true;
-		}
-		return super.mouseClicked(event, doubleClick);
-	}
-
-	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
 		double mx = virtualX(mouseX);
 		double my = virtualY(mouseY);
-		if (pendingRunCommand != null) {
-			return true;
-		}
 		int dir = scrollY < 0 ? 1 : -1;
 		// 左侧分组按钮区域：滚轮整页翻分组
 		if (mx >= bx && mx < lx && my >= oy + 25 && my < oy + 25 + GROUP_ROWS * 16) {
@@ -842,12 +752,6 @@ public class CommandLibraryScreen extends ScaledScreen {
 
 	@Override
 	public boolean keyPressed(KeyEvent event) {
-		if (pendingRunCommand != null) {
-			if (event.isEscape()) {
-				cancelRunOnce();
-			}
-			return true;
-		}
 		// Tab 用于补全参数，不要跳转到下一个控件
 		if (event.isCycleFocus() && this.getFocused() instanceof EditBox box) {
 			String pname = paramBoxParams.get(box);
