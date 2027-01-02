@@ -65,6 +65,8 @@ public final class AllMusicStore {
 	private static String lastCommand = "";
 	private static String searchKeyword = "";
 	private static int searchPage = 0;
+	/** 服务端是否还有下一页（收到「无法下一页」等提示后置灰） */
+	private static boolean nextPageAvailable = true;
 
 	// 整页点歌状态机
 	private static final List<Integer> batchIndices = new ArrayList<>();
@@ -265,6 +267,7 @@ public final class AllMusicStore {
 			if (keyword != null) {
 				searchKeyword = keyword;
 				searchPage = 0;
+				nextPageAvailable = true;
 				target = Target.SEARCH;
 				searchResults.clear();
 				status = "正在搜索: " + keyword;
@@ -278,6 +281,8 @@ public final class AllMusicStore {
 			} else if (lower.equals("lastpage")) {
 				target = Target.SEARCH;
 				searchPage = Math.max(0, searchPage - 1);
+				// 往回翻页后，下一页重新可用
+				nextPageAvailable = true;
 				searchResults.clear();
 				status = "正在翻页...";
 				resetRecentLocked();
@@ -309,6 +314,20 @@ public final class AllMusicStore {
 		}
 	}
 
+	/** 下一页是否可用（未搜索、整页已到末尾时不可用） */
+	public static boolean canGoNextPage() {
+		synchronized (LOCK) {
+			return nextPageAvailable && !searchKeyword.isEmpty() && !searchResults.isEmpty();
+		}
+	}
+
+	/** 上一页是否可用（搜索结果已不在第一页） */
+	public static boolean canGoPrevPage() {
+		synchronized (LOCK) {
+			return searchPage > 0;
+		}
+	}
+
 	public static List<Song> getSearchResults() {
 		synchronized (LOCK) {
 			return new ArrayList<>(searchResults);
@@ -331,6 +350,7 @@ public final class AllMusicStore {
 			queue.clear();
 			searchKeyword = "";
 			searchPage = 0;
+			nextPageAvailable = true;
 			status = "";
 			resetRecentLocked();
 			resetBatchLocked();
@@ -702,6 +722,20 @@ public final class AllMusicStore {
 			synchronized (LOCK) {
 				if (batchState == 0) {
 					status = line;
+					if (target == Target.SEARCH) {
+						String lower = line.toLowerCase(Locale.ROOT);
+						if (line.contains("无法下一页") || line.contains("没有下一页") || line.contains("最后一页")
+								|| lower.contains("no next") || lower.contains("cannot next")) {
+							nextPageAvailable = false;
+							// 发送 nextpage 时已预先加过页码，失败要还原
+							if (searchPage > 0) {
+								searchPage--;
+							}
+						} else if (line.contains("无法上一页") || line.contains("没有上一页")
+								|| line.contains("已是第一页")) {
+							searchPage = 0;
+						}
+					}
 				}
 			}
 		}

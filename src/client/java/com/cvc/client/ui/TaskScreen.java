@@ -92,7 +92,7 @@ public class TaskScreen extends ScaledScreen {
 	}
 
 	@Override
-	protected void init() {
+	protected void initScreen() {
 		FakePlayerStore.setLastPage("tasks");
 		ox = Math.max(2, (this.width - PANEL_W) / 2);
 		oy = Math.max(2, (this.height - PANEL_H) / 2);
@@ -650,17 +650,18 @@ public class TaskScreen extends ScaledScreen {
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-		mouseX = virtualX(mouseX);
-		mouseY = virtualY(mouseY);
+		double mx = virtualX(mouseX);
+		double my = virtualY(mouseY);
 		if (commandSuggestions != null && commandSuggestions.mouseScrolled(Math.max(-1.0, Math.min(1.0, scrollY)))) {
 			return true;
 		}
 		Task t = selected();
-		if (t != null && mouseX >= rx && mouseX < rx + rw && mouseY >= stepsY - 4
-				&& mouseY < stepsY + MAX_STEP_ROWS * 14 + 2) {
+		if (t != null && mx >= rx && mx < rx + rw && my >= stepsY - 4
+				&& my < stepsY + MAX_STEP_ROWS * 14 + 2) {
 			stepOffset = clamp(stepOffset + (scrollY < 0 ? 1 : -1), 0, Math.max(0, t.steps.size() - MAX_STEP_ROWS));
 			return true;
 		}
+		// 控件矩形已是真实坐标，交给父类时必须传回事件原始坐标
 		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
 	}
 
@@ -729,33 +730,35 @@ public class TaskScreen extends ScaledScreen {
 		@Override
 		//#if MC264
 		protected void extractWidgetRenderState(GuiGraphicsExtractor graphics) {
-			int mouseX = graphics.mouseX();
-			int mouseY = graphics.mouseY();
 		//#else
 		protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		//#endif
 			boolean sel = task.id.equals(selectedId);
+			int w = widgetDesignWidth(this);
+			int h = widgetDesignHeight(this);
+			pushWidgetOrigin(graphics, this);
 			if (sel) {
-				graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), COLOR_SELECTED);
+				graphics.fill(0, 0, w, h, COLOR_SELECTED);
 			} else if (isHovered()) {
-				graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), COLOR_HOVER);
+				graphics.fill(0, 0, w, h, COLOR_HOVER);
 			}
-			int x = getX() + 3;
-			int y = getY() + 3;
+			int x = 3;
+			int y = 3;
 			if (task.id.equals(TaskStore.getRunningId())) {
 				graphics.text(TaskScreen.this.font, "▶", x, y, COLOR_MESSAGE, false);
 				x += TaskScreen.this.font.width("▶") + 2;
 			}
-			int maxW = getX() + getWidth() - x - 4;
+			int maxW = w - x - 4;
 			String key = TaskStore.getKeyName(task.key);
 			if (!key.isEmpty()) {
 				String badge = "[" + key + "]";
 				int badgeW = TaskScreen.this.font.width(badge);
-				graphics.text(TaskScreen.this.font, badge, getX() + getWidth() - badgeW - 3, y, COLOR_INDEX, false);
+				graphics.text(TaskScreen.this.font, badge, w - badgeW - 3, y, COLOR_INDEX, false);
 				maxW -= badgeW + 4;
 			}
 			graphics.text(TaskScreen.this.font, trimToWidth(task.name, maxW), x, y,
 					sel ? COLOR_WHITE : COLOR_HINT, false);
+			popWidgetOrigin(graphics);
 		}
 
 		@Override
@@ -788,24 +791,26 @@ public class TaskScreen extends ScaledScreen {
 		@Override
 		//#if MC264
 		protected void extractWidgetRenderState(GuiGraphicsExtractor graphics) {
-			int mouseX = graphics.mouseX();
-			int mouseY = graphics.mouseY();
 		//#else
 		protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		//#endif
 			boolean sel = index == selectedStep;
+			int w = widgetDesignWidth(this);
+			int h = widgetDesignHeight(this);
+			pushWidgetOrigin(graphics, this);
 			if (sel) {
-				graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), COLOR_SELECTED);
+				graphics.fill(0, 0, w, h, COLOR_SELECTED);
 			} else if (isHovered()) {
-				graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), COLOR_HOVER);
+				graphics.fill(0, 0, w, h, COLOR_HOVER);
 			}
-			int x = getX() + 3;
-			int y = getY() + 3;
+			int x = 3;
+			int y = 3;
 			String prefix = (index + 1) + ". ";
 			graphics.text(TaskScreen.this.font, prefix, x, y, COLOR_INDEX, false);
 			int px = TaskScreen.this.font.width(prefix);
-			graphics.text(TaskScreen.this.font, trimToWidth(getMessage().getString(), getWidth() - px - 6),
+			graphics.text(TaskScreen.this.font, trimToWidth(getMessage().getString(), w - px - 6),
 					x + px, y, waitStep && !sel ? COLOR_WAIT : (sel ? COLOR_WHITE : COLOR_HINT), false);
+			popWidgetOrigin(graphics);
 		}
 
 		@Override

@@ -8,12 +8,15 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
+import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
+import com.cvc.client.control.FgaPossessionController;
 import com.cvc.client.fakeplayer.FakePlayerStore;
 
 /**
@@ -54,12 +57,12 @@ public class FakePlayerScreen extends ScaledScreen {
 	private Button listNextBtn;
 
 	private String message = "";
+	/** 当前是否检测到 FGA 夺舍控制（指令树同步完成后可能变化，据此更新按钮） */
+	private boolean fgaAvailable = false;
 	/** 已显示过的安全挂机状态，避免 tick 重复覆盖消息 */
 	private String shownSafeAfkStatus = "";
 	private boolean waitingBackpack = false;
 	private int listPage = 0;
-	/** 待确认删除的假人名；不为 null 时显示二次确认弹窗 */
-	private String pendingDeleteName = null;
 
 	private final List<NameEntry> listEntries = new ArrayList<>();
 	private List<String> shownNames = List.of();
@@ -82,7 +85,7 @@ public class FakePlayerScreen extends ScaledScreen {
 	}
 
 	@Override
-	protected void init() {
+	protected void initScreen() {
 		ox = (this.width - PANEL_W) / 2;
 		oy = (this.height - PANEL_H) / 2;
 		int rx = ox + 150;
@@ -159,11 +162,17 @@ public class FakePlayerScreen extends ScaledScreen {
 		addRenderableWidget(Button.builder(Component.literal("设置"), b -> applySafeAfk())
 				.bounds(rx + 246, oy + 148, 56, 18).build());
 
-		// 右侧底部：更多操作 / 出窍控制；「返回」与其他二级页面同在面板左下角
+		// 右侧底部：更多操作 / 假人控制；安装 FGA 时自动切换为夺舍控制
 		addRenderableWidget(Button.builder(Component.literal("更多操作"), b -> openActionsPage())
 				.bounds(rx + 34, oy + 190, 60, 18).build());
-		controlBtn = addRenderableWidget(Button.builder(Component.literal("出窍控制"), b -> enterFreeCamControl())
+		fgaAvailable = FgaPossessionController.isAvailable();
+		controlBtn = addRenderableWidget(Button.builder(
+				Component.literal(fgaAvailable ? "夺舍控制" : "出窍控制"), b -> enterFreeCamControl())
 				.bounds(rx + 98, oy + 190, 72, 18).build());
+		if (fgaAvailable) {
+			controlBtn.setTooltip(Tooltip.create(
+					Component.literal("调用 Carpet FGA Addition 夺舍假人（需服务端开启 playerPossession）")));
+		}
 		addRenderableWidget(Button.builder(Component.literal("返回"), b -> this.onClose())
 				.bounds(ox + 8, oy + PANEL_H - 20, 44, 18).build());
 
@@ -220,19 +229,35 @@ public class FakePlayerScreen extends ScaledScreen {
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-		mouseX = virtualX(mouseX);
-		mouseY = virtualY(mouseY);
+		double mx = virtualX(mouseX);
+		double my = virtualY(mouseY);
 		// 左侧假人列表：滚轮翻页
-		if (mouseX >= ox + 8 && mouseX <= ox + 132 && mouseY >= oy + 20 && mouseY <= oy + 222) {
+		if (mx >= ox + 8 && mx <= ox + 132 && my >= oy + 20 && my <= oy + 222) {
 			changeListPage(scrollY < 0 ? 1 : -1);
 			return true;
 		}
+		// 控件矩形已是真实坐标，交给父类时必须传回事件原始坐标
 		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+	}
+
+	private void updateControlButton() {
+		if (controlBtn == null) {
+			return;
+		}
+		boolean available = FgaPossessionController.isAvailable();
+		if (available != fgaAvailable) {
+			fgaAvailable = available;
+			controlBtn.setMessage(Component.literal(available ? "夺舍控制" : "出窍控制"));
+			controlBtn.setTooltip(available
+					? Tooltip.create(Component.literal("调用 Carpet FGA Addition 夺舍假人（需服务端开启 playerPossession）"))
+					: null);
+		}
 	}
 
 	@Override
 	public void tick() {
 		super.tick();
+		updateControlButton();
 		// 同步自动识别出的前缀
 		if (prefixBox != null) {
 			String prefix = FakePlayerStore.getPrefix();
@@ -349,14 +374,20 @@ public class FakePlayerScreen extends ScaledScreen {
 		}
 	}
 
-	/** 点击「出窍控制」：进入 Tweakeroo 灵魂出窍同步假人视野并操控假人 */
+	/**
+	 * 点击假人控制按钮：
+	 * - 已安装 Carpet FGA Addition 时改用 FGA 夺舍（/fga possess），直接以原生输入操作假人
+	 * - 否则回退到 Tweakeroo 灵魂出窍 + /player 指令转译
+	 */
 	private void enterFreeCamControl() {
 		if (!requireName()) {
 			return;
 		}
 		String name = targetName();
 		FakePlayerStore.setLastSelected(name);
-		String error = com.cvc.client.control.FreeCamBotController.startControl(name);
+		String error = FgaPossessionController.isAvailable()
+				? FgaPossessionController.startControl(name)
+				: com.cvc.client.control.FreeCamBotController.startControl(name);
 		if (error != null) {
 			setMessage(error);
 			return;
@@ -595,62 +626,27 @@ public class FakePlayerScreen extends ScaledScreen {
 		//#else
 		superRender(graphics, rawMouseX, rawMouseY, partialTick);
 		//#endif
-		drawConfirmModal(graphics, mouseX, mouseY);
 	}
 
-	private void drawConfirmModal(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
-		if (pendingDeleteName == null) {
+	/** 使用原版确认弹窗（ConfirmScreen + 原生按钮）二次确认删除列表假人 */
+	private void askDelete(String name) {
+		if (this.minecraft == null) {
 			return;
 		}
-		int mw = 236;
-		int mh = 76;
-		int mx = this.width / 2 - mw / 2;
-		int my = this.height / 2 - mh / 2;
-		graphics.fill(mx - 1, my - 1, mx + mw + 1, my + mh + 1, 0xFF666666);
-		graphics.fill(mx, my, mx + mw, my + mh, 0xEE101010);
-		graphics.centeredText(this.font, "确认从列表删除假人？", mx + mw / 2, my + 8, COLOR_WHITE);
-		String detail = "假人: " + pendingDeleteName + "（不会影响服务器上的假人）";
-		if (this.font.width(detail) > mw - 16) {
-			detail = pendingDeleteName;
-		}
-		graphics.centeredText(this.font, detail, mx + mw / 2, my + 25, COLOR_MESSAGE);
-		drawModalButton(graphics, "确认", modalConfirmX(), modalButtonY(), 72, 18, mouseX, mouseY);
-		drawModalButton(graphics, "取消", modalCancelX(), modalButtonY(), 72, 18, mouseX, mouseY);
-	}
-
-	private int modalConfirmX() {
-		return this.width / 2 - 80;
-	}
-
-	private int modalCancelX() {
-		return this.width / 2 + 8;
-	}
-
-	private int modalButtonY() {
-		return this.height / 2 - 38 + 48;
-	}
-
-	private void drawModalButton(GuiGraphicsExtractor graphics, String label, int x, int y, int w, int h,
-			int mouseX, int mouseY) {
-		boolean hover = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
-		graphics.fill(x, y, x + w, y + h, hover ? 0xFF7A7A7A : 0xFF505050);
-		graphics.fill(x, y, x + w, y + 1, 0xFF999999);
-		graphics.centeredText(this.font, label, x + w / 2, y + (h - 8) / 2, hover ? COLOR_WHITE : COLOR_HINT);
-	}
-
-	private void confirmDelete() {
-		String name = pendingDeleteName;
-		pendingDeleteName = null;
-		if (name == null) {
-			return;
-		}
-		if (FakePlayerStore.isFavorite(name)) {
-			setMessage("收藏中的假人不可删除，请先取消收藏");
-			return;
-		}
-		FakePlayerStore.removeName(name);
-		refreshList();
-		setMessage("已从列表删除: " + name);
+		String selected = targetName();
+		String keepMessage = this.message;
+		this.minecraft.setScreenAndShow(new ConfirmScreen(confirmed -> {
+			String result = keepMessage;
+			if (confirmed) {
+				FakePlayerStore.removeName(name);
+				result = "已从列表删除: " + name;
+			}
+			if (FakePlayerScreen.this.minecraft != null) {
+				FakePlayerScreen.this.minecraft.setScreenAndShow(new FakePlayerScreen(selected, result));
+			}
+		}, Component.literal("确认从列表删除假人？"),
+				Component.literal("假人: " + name + "（不会影响服务器上的假人）"),
+				Component.literal("确认"), Component.literal("取消")));
 	}
 
 	private void rememberSelection() {
@@ -661,34 +657,7 @@ public class FakePlayerScreen extends ScaledScreen {
 	}
 
 	@Override
-	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-		if (pendingDeleteName != null) {
-			double mx = virtualX(event.x());
-			double my = virtualY(event.y());
-			int by = modalButtonY();
-			if (my >= by && my <= by + 18) {
-				if (mx >= modalConfirmX() && mx <= modalConfirmX() + 72) {
-					confirmDelete();
-					return true;
-				}
-				if (mx >= modalCancelX() && mx <= modalCancelX() + 72) {
-					pendingDeleteName = null;
-					return true;
-				}
-			}
-			return true;
-		}
-		return super.mouseClicked(event, doubleClick);
-	}
-
-	@Override
 	public boolean keyPressed(KeyEvent event) {
-		if (pendingDeleteName != null) {
-			if (event.isEscape()) {
-				pendingDeleteName = null;
-			}
-			return true;
-		}
 		if (event.isEscape()) {
 			// Esc：直接关闭整个界面，并记住下次按 K 回到假人控制页
 			rememberSelection();
@@ -735,39 +704,42 @@ public class FakePlayerScreen extends ScaledScreen {
 		protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		//#endif
 			boolean selected = this.name.equals(targetName());
+			int w = widgetDesignWidth(this);
+			int h = widgetDesignHeight(this);
+			int mx = widgetMouseX(mouseX, this);
+			int my = widgetMouseY(mouseY, this);
+			pushWidgetOrigin(graphics, this);
 			if (selected) {
-				graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(),
-						isHovered() ? COLOR_SELECTED_HOVER : COLOR_SELECTED);
+				graphics.fill(0, 0, w, h, isHovered() ? COLOR_SELECTED_HOVER : COLOR_SELECTED);
 			} else if (isHovered()) {
-				graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), COLOR_HOVER);
+				graphics.fill(0, 0, w, h, COLOR_HOVER);
 			}
 
 			// 在线白名，离线灰名；右侧留出收藏星标和删除按钮
 			boolean online = FakePlayerStore.isOnline(this.name);
 			boolean favorite = FakePlayerStore.isFavorite(this.name);
 			String shown = this.name;
-			int maxNameW = getWidth() - 30;
+			int maxNameW = w - 30;
 			while (shown.length() > 1 && FakePlayerScreen.this.font.width(shown) > maxNameW) {
 				shown = shown.substring(0, shown.length() - 1);
 			}
 			graphics.centeredText(FakePlayerScreen.this.font, shown,
-					getX() + (getWidth() - 28) / 2, getY() + (getHeight() - 8) / 2,
+					(w - 28) / 2, (h - 8) / 2,
 					online ? COLOR_WHITE : COLOR_GRAY);
 
 			// 收藏星标（点击切换）
-			int starX = getX() + getWidth() - 27;
-			boolean hoverStar = mouseX >= starX && mouseX <= starX + 12
-					&& mouseY >= getY() && mouseY <= getY() + getHeight();
+			int starX = w - 27;
+			boolean hoverStar = mx >= starX && mx <= starX + 12 && my >= 0 && my <= h;
 			graphics.text(FakePlayerScreen.this.font, favorite ? "★" : "☆", starX,
-					getY() + (getHeight() - 8) / 2,
+					(h - 8) / 2,
 					favorite ? (hoverStar ? 0xFFFFF2A0 : 0xFFFFD45A) : (hoverStar ? COLOR_WHITE : COLOR_GRAY),
 					false);
 
-			int delX = getX() + getWidth() - 13;
-			boolean hoverDel = mouseX >= delX && mouseX <= getX() + getWidth()
-					&& mouseY >= getY() && mouseY <= getY() + getHeight();
-			graphics.text(FakePlayerScreen.this.font, "×", delX, getY() + (getHeight() - 8) / 2,
+			int delX = w - 13;
+			boolean hoverDel = mx >= delX && mx <= w && my >= 0 && my <= h;
+			graphics.text(FakePlayerScreen.this.font, "×", delX, (h - 8) / 2,
 					hoverDel ? 0xFFFF6666 : COLOR_GRAY, false);
+			popWidgetOrigin(graphics);
 		}
 
 		@Override
@@ -777,7 +749,7 @@ public class FakePlayerScreen extends ScaledScreen {
 					FakePlayerScreen.this.setMessage("收藏中的假人不可删除，请先取消收藏");
 					return;
 				}
-				pendingDeleteName = this.name;
+				askDelete(this.name);
 				return;
 			}
 			if (event.x() >= getX() + getWidth() - 29) {

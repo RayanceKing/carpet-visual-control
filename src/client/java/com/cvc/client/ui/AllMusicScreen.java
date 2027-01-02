@@ -58,6 +58,8 @@ public class AllMusicScreen extends ScaledScreen {
 	private EditBox searchBox;
 	private EditBox customBox;
 	private Button pageAllBtn;
+	private Button prevPageBtn;
+	private Button nextPageBtn;
 	private Button apiBtn;
 
 	private String message = "";
@@ -79,7 +81,7 @@ public class AllMusicScreen extends ScaledScreen {
 	}
 
 	@Override
-	protected void init() {
+	protected void initScreen() {
 		ox = (this.width - PANEL_W) / 2;
 		oy = (this.height - PANEL_H) / 2;
 		if (ox < 2) {
@@ -131,9 +133,9 @@ public class AllMusicScreen extends ScaledScreen {
 
 		// 左侧搜索结果下方：翻页 + 点整页
 		int pageY = oy + 196;
-		addLocked(Button.builder(Component.literal("上一页"), b -> sendCmd("lastpage", "上一页"))
+		prevPageBtn = addLocked(Button.builder(Component.literal("上一页"), b -> sendCmd("lastpage", "上一页"))
 				.bounds(lx, pageY, 50, 18).build());
-		addLocked(Button.builder(Component.literal("下一页"), b -> sendCmd("nextpage", "下一页"))
+		nextPageBtn = addLocked(Button.builder(Component.literal("下一页"), b -> sendCmd("nextpage", "下一页"))
 				.bounds(lx + 54, pageY, 50, 18).build());
 		pageAllBtn = addRenderableWidget(Button.builder(Component.literal("点整页"), b -> onPageAllClick())
 				.bounds(lx + 108, pageY, 70, 18).build());
@@ -324,6 +326,13 @@ public class AllMusicScreen extends ScaledScreen {
 			if (w instanceof EditBox box) {
 				box.setEditable(!batchActive);
 			}
+		}
+		// 翻页按钮按可用性置灰
+		if (prevPageBtn != null) {
+			prevPageBtn.active = !batchActive && AllMusicStore.canGoPrevPage();
+		}
+		if (nextPageBtn != null) {
+			nextPageBtn.active = !batchActive && AllMusicStore.canGoNextPage();
 		}
 		for (AbstractWidget w : searchWidgets) {
 			w.active = !batchActive;
@@ -609,19 +618,20 @@ public class AllMusicScreen extends ScaledScreen {
 		@Override
 		//#if MC264
 		protected void extractWidgetRenderState(GuiGraphicsExtractor graphics) {
-			int mouseX = graphics.mouseX();
-			int mouseY = graphics.mouseY();
 		//#else
 		protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		//#endif
+			int w = widgetDesignWidth(this);
+			int h = widgetDesignHeight(this);
+			pushWidgetOrigin(graphics, this);
 			if (isHovered()) {
-				graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), COLOR_HOVER);
+				graphics.fill(0, 0, w, h, COLOR_HOVER);
 			}
 			int idx = song.index > 0 ? song.index : pos + 1;
 			String prefix = idx + ". ";
-			int x = getX() + 3;
-			int y = getY() + 3;
-			int maxW = getWidth() - 6;
+			int x = 3;
+			int y = 3;
+			int maxW = w - 6;
 			graphics.text(AllMusicScreen.this.font, prefix, x, y, COLOR_INDEX, false);
 			int px = AllMusicScreen.this.font.width(prefix);
 			String name = trimToWidth(song.name, Math.max(10, maxW - px));
@@ -636,6 +646,7 @@ public class AllMusicScreen extends ScaledScreen {
 				graphics.text(AllMusicScreen.this.font, trimToWidth(suffix, maxW - used),
 						x + used, y, COLOR_GRAY, false);
 			}
+			popWidgetOrigin(graphics);
 		}
 
 		@Override
